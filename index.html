@@ -48,6 +48,11 @@
 
   <!-- ============ HOME ============ -->
   <section id="screen-home">
+    <div class="home-greeting">
+      <p class="home-eyebrow" id="home-eyebrow">200 Level</p>
+      <h2 class="home-title">Ready, Cjay?</h2>
+    </div>
+    <div id="home-dashboard"></div>
     <div class="home-top-row">
       <div id="streak-chip" class="streak-chip hidden">
         <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8.5 14.5A2.5 2.5 0 0 0 11 12c0-1.38-.5-2-1-3-1.072-2.143-.224-4.054 2-6 .5 2.5 2 4.9 4 6.5 2 1.6 3 3.5 3 5.5a7 7 0 1 1-14 0c0-1.153.433-2.294 1-3a2.5 2.5 0 0 0 2.5 2.5z"/></svg>
@@ -62,8 +67,19 @@
       <input class="search-input" type="search" id="home-search" placeholder="Search sets..." aria-label="Search sets" autocomplete="off">
     </div>
     <div id="missed-card-home"></div>
-    <div class="section-label" id="courses-label">YOUR COURSES</div>
+    <div class="section-label" id="courses-label">COURSE FOLDERS</div>
     <div id="set-list"></div>
+    <div id="recent-sets-wrap">
+      <div class="section-label">RECENT SETS</div>
+      <div id="recent-sets"></div>
+    </div>
+  </section>
+
+  <!-- ============ STATS ============ -->
+  <section id="screen-stats" class="hidden">
+    <p class="home-eyebrow">Your progress</p>
+    <h2 class="home-title">Stats</h2>
+    <div id="stats-content"></div>
   </section>
 
   <!-- ============ COURSE ============ -->
@@ -93,7 +109,19 @@
       <span class="title" id="quiz-title"></span>
       <span class="timer" id="quiz-timer">00:00</span>
     </div>
-    <div class="progress"><div id="quiz-progress"></div></div>
+    <div class="quiz-ring-row">
+      <div class="quiz-ring">
+        <svg width="64" height="64" viewBox="0 0 64 64">
+          <circle class="ring-bg" cx="32" cy="32" r="26"></circle>
+          <circle class="ring-fg" id="quiz-progress" cx="32" cy="32" r="26"></circle>
+        </svg>
+        <div class="quiz-ring-label" id="quiz-ring-label">1</div>
+      </div>
+      <div class="quiz-ring-text">
+        <div class="quiz-ring-title" id="quiz-ring-title"></div>
+        <div class="quiz-ring-sub" id="quiz-ring-sub"></div>
+      </div>
+    </div>
     <div class="quiz-meta">
       <span class="qnum" id="quiz-qnum"></span>
       <span class="quiz-meta-right">
@@ -103,7 +131,7 @@
         </button>
       </span>
     </div>
-    <p class="qtext" id="quiz-qtext"></p>
+    <div class="qcard"><p class="qtext" id="quiz-qtext"></p></div>
     <div id="quiz-options"></div>
     <div class="quiz-nav">
       <button class="btn" id="quiz-prev">Prev</button>
@@ -140,6 +168,7 @@
       <div class="score-line" id="score-line"></div>
       <p class="score-msg" id="score-msg"></p>
     </div>
+    <div class="bento-grid results-stats" id="results-stats"></div>
     <h2 id="missed-title">Review</h2>
     <div class="results-heatmap" id="results-heatmap"></div>
     <div class="pager" id="heat-pager">
@@ -150,7 +179,7 @@
     <p class="sub heatmap-legend">Green = correct · Red = missed · Amber outline = flagged — tap a number to jump to it.</p>
     <div class="btn-row">
       <button class="btn primary" id="btn-retry-missed">Practise missed only</button>
-      <button class="btn" id="btn-retake">Retake set</button>
+      <button class="btn ghost" id="btn-retake">Retake set</button>
     </div>
     <div class="btn-row">
       <button class="btn ghost" id="btn-results-home">Back to sets</button>
@@ -188,7 +217,14 @@
           <span>Each answer is marked the moment you tap it, with the correct answer shown.</span>
         </button>
       </div>
-      <label class="timer-label" for="start-minutes">Minutes</label>
+      <div class="timer-label">Timer</div>
+      <div class="timer-chips" id="timer-chips">
+        <button type="button" class="timer-chip" data-mins="10">10 min</button>
+        <button type="button" class="timer-chip" data-mins="20">20 min</button>
+        <button type="button" class="timer-chip" data-mins="30">30 min</button>
+        <button type="button" class="timer-chip" data-mins="60">60 min</button>
+      </div>
+      <label class="timer-label" for="start-minutes">Or custom minutes</label>
       <input class="timer-input" type="number" id="start-minutes" min="1" max="600" inputmode="numeric" placeholder="e.g. 30">
       <p class="timer-error hidden" id="start-error">Enter a number of minutes (1–600), or tap Untimed.</p>
       <div class="btn-row">
@@ -393,6 +429,25 @@
   <button class="fab" id="btn-add-fab" aria-label="Add a set" title="Add a set">
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
   </button>
+
+  <nav class="bottom-nav" id="bottom-nav" aria-label="Main navigation">
+    <button class="bottom-nav-item" id="nav-home" data-nav="home">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V21h14V9.5"/></svg>
+      <span>Home</span>
+    </button>
+    <button class="bottom-nav-item" id="nav-folders" data-nav="folders">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
+      <span>Folders</span>
+    </button>
+    <button class="bottom-nav-item" id="nav-stats" data-nav="stats">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg>
+      <span>Stats</span>
+    </button>
+    <button class="bottom-nav-item" id="nav-settings" data-nav="settings">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+      <span>Settings</span>
+    </button>
+  </nav>
 
   <div class="toast hidden" id="toast" role="status"></div>
 </div>

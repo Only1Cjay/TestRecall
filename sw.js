@@ -1,6 +1,6 @@
 /* TestRecall service worker — caches the app shell and the pdf.js CDN files
    so the app works offline after the first visit. No build step. */
-const CACHE_NAME = 'testrecall-v28';
+const CACHE_NAME = 'testrecall-v29';
 
 const APP_SHELL = [
   './',
@@ -19,6 +19,11 @@ const PDFJS_CDN = [
   'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js',
 ];
 
+/* Plus Jakarta Sans (the app/preview font): precache the Google Fonts
+   stylesheet and the font files it references, so typography keeps
+   working offline after the first load instead of falling back. */
+const FONT_CSS_URL = 'https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap';
+
 self.addEventListener('install', (event) => {
   event.waitUntil(
     caches.open(CACHE_NAME).then(async (cache) => {
@@ -32,6 +37,20 @@ self.addEventListener('install', (event) => {
       );
       const failed = results.filter((r) => r.status === 'rejected').length;
       if (failed) console.warn('[sw] failed to cache ' + failed + ' URL(s) on install');
+      // Font files: fetch the stylesheet, cache it and every woff2 it
+      // points at. Best-effort — a font failure must not fail install.
+      try {
+        const cssRes = await fetch(FONT_CSS_URL);
+        if (cssRes.ok) {
+          const cssText = await cssRes.clone().text();
+          await cache.put(FONT_CSS_URL, cssRes);
+          const fontUrls = [...cssText.matchAll(/url\((https:[^)]+)\)/g)].map((m) => m[1]);
+          await Promise.allSettled(fontUrls.map(async (u) => {
+            const r = await fetch(u);
+            if (r.ok || r.type === 'opaque') await cache.put(u, r);
+          }));
+        }
+      } catch (e) { console.warn('[sw] font precache failed', e); }
     })
   );
   self.skipWaiting();

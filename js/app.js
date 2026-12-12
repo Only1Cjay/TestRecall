@@ -6,7 +6,7 @@
   var LS_KEY = 'testrecall.v1';
   /* Shown in Settings → About, so Cjay can tell which version his phone
      is running. Keep in step with the service worker CACHE_NAME. */
-  var APP_VERSION = '28';
+  var APP_VERSION = '29';
   var PDFJS_CDN = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js';
 
   var BUILTIN = [
@@ -99,7 +99,7 @@
      stack never grows on the way home) and for results (so Back from
      results goes to the course, never back into a submitted quiz).
      popstate (in init) walks the stack back. v28. */
-  var screens = ['home', 'course', 'quiz', 'results', 'settings'];
+  var screens = ['home', 'course', 'quiz', 'results', 'settings', 'stats'];
   var currentCourse = null; // course open on the course screen, if any
   var homeQuery = '';
   var courseQuery = '';
@@ -125,6 +125,14 @@
     screens.forEach(function (s) { $('screen-' + s).classList.toggle('hidden', s !== name); });
     var fab = $('btn-add-fab');
     if (fab) fab.classList.toggle('hidden', name !== 'home');
+    var nav = $('bottom-nav');
+    if (nav) {
+      nav.classList.toggle('hidden', name === 'quiz');
+      var activeNav = name === 'course' ? 'folders' : name;
+      nav.querySelectorAll('.bottom-nav-item').forEach(function (b) {
+        b.classList.toggle('active', b.getAttribute('data-nav') === activeNav);
+      });
+    }
     window.scrollTo(0, 0);
     if (name === 'quiz' && quiz && !quiz.submitted) startTimer();
   }
@@ -245,6 +253,141 @@
       $('streak-text').textContent = s.count + '-day streak';
     } else {
       chip.classList.add('hidden');
+    }
+  }
+
+  /* ---------- dashboard stats, from stored attempts ----------
+     Attempts carry {date, score, total, seconds}. Anything with no
+     data behind it renders as an empty state, never a made-up number. */
+  function allAttempts() {
+    var out = [];
+    Object.keys(state.attempts || {}).forEach(function (setId) {
+      (state.attempts[setId] || []).forEach(function (a) {
+        out.push({ setId: setId, date: a.date || 0, score: a.score || 0, total: a.total || 0, seconds: a.seconds || 0 });
+      });
+    });
+    out.sort(function (a, b) { return b.date - a.date; });
+    return out;
+  }
+  function computeStats() {
+    var atts = allAttempts();
+    var weekAgo = Date.now() - 7 * 24 * 60 * 60 * 1000;
+    var wkScore = 0, wkTotal = 0, seconds = 0, answered = 0;
+    atts.forEach(function (a) {
+      seconds += a.seconds;
+      answered += a.total;
+      if (a.date >= weekAgo) { wkScore += a.score; wkTotal += a.total; }
+    });
+    return {
+      attempts: atts.length,
+      last: atts.length ? atts[0] : null,
+      accuracy7d: wkTotal ? Math.round((wkScore / wkTotal) * 100) : null,
+      seconds: seconds,
+      answered: answered,
+      streak: loadStreak().count || 0,
+    };
+  }
+  function fmtPracticeTime(sec) {
+    if (!sec) return '—';
+    if (sec < 3600) return Math.max(1, Math.round(sec / 60)) + 'm';
+    return (Math.round((sec / 3600) * 10) / 10) + 'h';
+  }
+  function miniRing(pct, label) {
+    var r = 26, c = 2 * Math.PI * r;
+    var off = pct == null ? c : c * (1 - pct / 100);
+    return '<div class="mini-ring"><svg width="64" height="64" viewBox="0 0 64 64">' +
+      '<circle class="ring-bg" cx="32" cy="32" r="' + r + '"></circle>' +
+      '<circle class="ring-fg" cx="32" cy="32" r="' + r + '" style="stroke-dasharray:' + c + ';stroke-dashoffset:' + off + '"></circle>' +
+      '</svg><div class="mini-ring-label">' + label + '</div></div>';
+  }
+  function bentoTile(cls, inner) {
+    var t = el('div', 'bento-tile ' + (cls || ''));
+    t.innerHTML = inner;
+    return t;
+  }
+  function renderDashboard() {
+    var box = $('home-dashboard');
+    if (!box) return;
+    box.innerHTML = '';
+    var st = computeStats();
+    var grid = el('div', 'bento-grid');
+    // Continue hero: the set of the most recent attempt; before any
+    // attempt, the first available set as a starting point.
+    var heroSet = null, heroLabel = 'START HERE';
+    if (st.last) { heroSet = getSet(st.last.setId); heroLabel = 'CONTINUE'; }
+    if (!heroSet || !heroSet.questions) {
+      heroSet = null;
+      allSets().forEach(function (set) { if (!heroSet && set.questions) heroSet = set; });
+      heroLabel = 'START HERE';
+    }
+    if (heroSet) {
+      var hero = el('div', 'bento-tile hero-tile');
+      var heroText = el('div', 'hero-text');
+      heroText.appendChild(el('div', 'tile-label hero-label', heroLabel));
+      heroText.appendChild(el('div', 'hero-title', heroSet.title));
+      heroText.appendChild(el('div', 'hero-sub', heroSet.course + ' · ' + heroSet.questions.length + ' questions'));
+      hero.appendChild(heroText);
+      var startBtn = el('button', 'hero-start', 'Start');
+      startBtn.addEventListener('click', function () { askStart(heroSet.id, null); });
+      hero.appendChild(startBtn);
+      grid.appendChild(hero);
+    }
+    grid.appendChild(bentoTile('', '<div class="tile-icon flame"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8.5 14.5A2.5 2.5 0 0 0 11 12c0-1.38-.5-2-1-3-1.072-2.143-.224-4.054 2-6 .5 2.5 2 4.9 4 6.5 2 1.6 3 3.5 3 5.5a7 7 0 1 1-14 0c0-1.153.433-2.294 1-3a2.5 2.5 0 0 0 2.5 2.5z"/></svg></div>' +
+      '<div class="tile-num">' + st.streak + '</div><div class="tile-label">DAY STREAK</div>'));
+    var lastPct = st.last && st.last.total ? Math.round((st.last.score / st.last.total) * 100) : null;
+    var lastSet = st.last ? getSet(st.last.setId) : null;
+    grid.appendChild(bentoTile('tile-row', miniRing(lastPct, lastPct == null ? '—' : lastPct + '%') +
+      '<div><div class="tile-label">LAST SCORE</div><div class="tile-sub">' +
+      (st.last ? esc(lastSet ? lastSet.title : 'Set') + '<br>' + st.last.score + ' / ' + st.last.total : 'No attempts yet') +
+      '</div></div>'));
+    grid.appendChild(bentoTile('', '<div class="tile-num">' + (st.accuracy7d == null ? '—' : st.accuracy7d + '%') +
+      '</div><div class="tile-label">ACCURACY</div><div class="tile-sub">last 7 days</div>'));
+    grid.appendChild(bentoTile('', '<div class="tile-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></div>' +
+      '<div class="tile-num">' + fmtPracticeTime(st.seconds) + '</div><div class="tile-label">PRACTICE TIME</div>'));
+    box.appendChild(grid);
+  }
+  function renderRecentSets() {
+    var box = $('recent-sets');
+    if (!box) return;
+    box.innerHTML = '';
+    var sets = allSets().filter(function (set) { return set.questions; });
+    sets.sort(function (a, b) {
+      var la = lastAttempt(a.id), lb = lastAttempt(b.id);
+      return ((lb && lb.date) || 0) - ((la && la.date) || 0);
+    });
+    sets.slice(0, 3).forEach(function (set) {
+      var last = lastAttempt(set.id);
+      var row = el('div', 'recent-card');
+      var text = el('div', 'recent-text');
+      text.appendChild(el('div', 'recent-title', set.title));
+      text.appendChild(el('div', 'tile-sub', set.course + ' · ' + set.questions.length + ' questions'));
+      row.appendChild(text);
+      row.appendChild(el('span', 'pill' + (last ? '' : ' starter'),
+        last && last.total ? Math.round((last.score / last.total) * 100) + '%' : 'Not started'));
+      var btn = el('button', 'recent-start', 'Start');
+      btn.setAttribute('aria-label', 'Start ' + set.title);
+      btn.addEventListener('click', function () { askStart(set.id, null); });
+      row.appendChild(btn);
+      box.appendChild(row);
+    });
+    if (!sets.length) box.appendChild(el('p', 'sub', 'No sets yet — add one with the + button.'));
+  }
+  function renderStats() {
+    var box = $('stats-content');
+    if (!box) return;
+    box.innerHTML = '';
+    var st = computeStats();
+    var grid = el('div', 'bento-grid');
+    grid.appendChild(bentoTile('', '<div class="tile-num">' + st.streak + '</div><div class="tile-label">DAY STREAK</div>'));
+    grid.appendChild(bentoTile('', '<div class="tile-num">' + (st.accuracy7d == null ? '—' : st.accuracy7d + '%') + '</div><div class="tile-label">ACCURACY</div><div class="tile-sub">last 7 days</div>'));
+    grid.appendChild(bentoTile('', '<div class="tile-num">' + st.attempts + '</div><div class="tile-label">SETS SUBMITTED</div>'));
+    grid.appendChild(bentoTile('', '<div class="tile-num">' + st.answered + '</div><div class="tile-label">QUESTIONS ANSWERED</div>'));
+    grid.appendChild(bentoTile('', '<div class="tile-num">' + fmtPracticeTime(st.seconds) + '</div><div class="tile-label">PRACTICE TIME</div>'));
+    var lastPct = st.last && st.last.total ? Math.round((st.last.score / st.last.total) * 100) : null;
+    grid.appendChild(bentoTile('', '<div class="tile-num">' + (lastPct == null ? '—' : lastPct + '%') + '</div><div class="tile-label">LAST SCORE</div>'));
+    box.appendChild(grid);
+    if (!st.attempts) {
+      box.appendChild(el('p', 'sub stats-empty', 'No attempts yet — finish a set and your stats will gather here.'));
     }
   }
 
@@ -501,7 +644,7 @@
   function courseCard(course) {
     var st = courseStats(course);
     var full = courseFullName(course);
-    var card = el('div', 'set-card course-card');
+    var card = el('div', 'set-card course-card bento-course');
     var icon = el('div', 'course-icon');
     icon.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>';
     card.appendChild(icon);
@@ -532,6 +675,8 @@
 
   function renderHome() {
     renderStreak();
+    renderDashboard();
+    renderRecentSets();
     var missedBox = $('missed-card-home');
     if (missedBox) {
       missedBox.innerHTML = '';
@@ -545,6 +690,10 @@
     list.innerHTML = '';
     var label = $('courses-label');
     var q = (homeQuery || '').trim().toLowerCase();
+    var dash = $('home-dashboard');
+    if (dash) dash.classList.toggle('hidden', !!q);
+    var recent = $('recent-sets-wrap');
+    if (recent) recent.classList.toggle('hidden', !!q);
     if (q) {
       if (label) label.classList.add('hidden');
       var matches = allSets().filter(function (s) { return s.title.toLowerCase().indexOf(q) !== -1; });
@@ -560,7 +709,9 @@
         list.appendChild(el('p', 'sub', 'No courses yet — tap + above to add a course, or add a set with the + button below.'));
         return;
       }
-      courses.forEach(function (c) { list.appendChild(courseCard(c)); });
+      var grid = el('div', 'bento-grid course-grid');
+      courses.forEach(function (c) { grid.appendChild(courseCard(c)); });
+      list.appendChild(grid);
     }
   }
 
@@ -823,6 +974,12 @@
   function setUntimed(active) {
     var chip = $('start-untimed');
     if (chip) chip.classList.toggle('active', !!active);
+    if (active) markTimerChip(null);
+  }
+  function markTimerChip(mins) {
+    document.querySelectorAll('#timer-chips .timer-chip').forEach(function (c) {
+      c.classList.toggle('active', mins != null && c.getAttribute('data-mins') === String(mins));
+    });
   }
   function openStartModal() {
     $('start-modal-set').textContent = pendingQuiz.title;
@@ -868,9 +1025,21 @@
     $('quiz-qnum').textContent = 'Question ' + (quiz.pos + 1) + ' of ' + quiz.items.length;
     var gl = $('quiz-grid-label');
     if (gl) gl.textContent = (quiz.pos + 1) + '/' + quiz.items.length;
+    var flaggedCount = Object.keys(quiz.flagged).filter(function (k) { return quiz.flagged[k]; }).length;
     var an = $('quiz-answered');
-    if (an) an.textContent = '• Answered ' + answeredCount();
-    $('quiz-progress').style.width = Math.round((answeredCount() / quiz.items.length) * 100) + '%';
+    if (an) an.textContent = answeredCount() + ' answered · ' + flaggedCount + ' flagged';
+    var ringFg = $('quiz-progress');
+    if (ringFg) {
+      var CIRC = 2 * Math.PI * 26;
+      ringFg.style.strokeDasharray = CIRC;
+      ringFg.style.strokeDashoffset = CIRC * (1 - answeredCount() / quiz.items.length);
+    }
+    var ringLabel = $('quiz-ring-label');
+    if (ringLabel) ringLabel.textContent = quiz.pos + 1;
+    var ringTitle = $('quiz-ring-title');
+    if (ringTitle) ringTitle.textContent = quiz.title;
+    var ringSub = $('quiz-ring-sub');
+    if (ringSub) ringSub.textContent = 'Question ' + (quiz.pos + 1) + ' of ' + quiz.items.length;
     $('quiz-qtext').textContent = item.q;
     var flagBtn = $('quiz-flag');
     var isFlagged = !!quiz.flagged[quiz.pos];
@@ -997,6 +1166,12 @@
       pct >= 50 ? 'Solid. Note every question you missed and retest only those.' :
       'Go back to the notes, rebuild the topic from memory, then retake this set.';
 
+    var statsBox = $('results-stats');
+    if (statsBox) {
+      statsBox.innerHTML = '';
+      statsBox.appendChild(bentoTile('', '<div class="tile-num ok-num">' + result.score + '</div><div class="tile-label">CORRECT</div>'));
+      statsBox.appendChild(bentoTile('', '<div class="tile-num bad-num">' + result.missed.length + '</div><div class="tile-label">TO REVIEW</div>'));
+    }
     $('missed-title').textContent = 'Review';
     resultsFilter = 'all';
     heatPage = 1;
@@ -1475,6 +1650,17 @@
     });
     on('btn-settings-home', 'click', function () { renderHome(); show('home'); });
 
+    /* ---------- bottom navigation ---------- */
+    on('nav-home', 'click', function () { renderHome(); show('home'); });
+    on('nav-folders', 'click', function () {
+      renderHome();
+      show('home');
+      var label = $('courses-label');
+      if (label) label.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
+    on('nav-stats', 'click', function () { renderStats(); show('stats'); });
+    on('nav-settings', 'click', function () { renderSettings(); show('settings'); });
+
     /* ---------- install banner ---------- */
     on('install-accept', 'click', function () { promptInstall(); });
     on('install-dismiss', 'click', function () {
@@ -1533,6 +1719,8 @@
       if (st.screen === 'course' && st.course) renderCourse(st.course);
       else if (st.screen === 'course') { renderHome(); show('home', false); return; }
       else if (st.screen === 'home') renderHome();
+      else if (st.screen === 'stats') renderStats();
+      else if (st.screen === 'settings') renderSettings();
       else if (st.screen === 'quiz' && !quiz) { renderHome(); show('home', false); return; }
       show(st.screen, false);
     });
@@ -1636,7 +1824,19 @@
     /* ---------- start choice modal (mode + timer) ---------- */
     on('mode-exam', 'click', function () { setMode('exam'); });
     on('mode-instant', 'click', function () { setMode('instant'); });
-    on('start-minutes', 'input', function (ev) { setUntimed(ev.target.value.trim() === ''); });
+    on('start-minutes', 'input', function (ev) {
+      var v = ev.target.value.trim();
+      setUntimed(v === '');
+      if (v !== '') markTimerChip(v);
+    });
+    document.querySelectorAll('#timer-chips .timer-chip').forEach(function (chip) {
+      chip.addEventListener('click', function () {
+        $('start-minutes').value = chip.getAttribute('data-mins');
+        $('start-error').classList.add('hidden');
+        setUntimed(false);
+        markTimerChip(chip.getAttribute('data-mins'));
+      });
+    });
     on('start-untimed', 'click', function () {
       $('start-minutes').value = '';
       $('start-error').classList.add('hidden');
