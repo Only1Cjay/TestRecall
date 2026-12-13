@@ -376,15 +376,30 @@
       </ol>
       <h3 class="guide-sub">Making your own MCQ sets</h3>
       <p class="sub">Use this prompt with any AI when you upload your lecture notes or textbook pages, so the questions come out in the exact format TestRecall accepts.</p>
-      <pre class="guide-prompt" id="guide-prompt">Create as many exam-style multiple choice questions as you can from my uploaded material. Follow this strict format exactly:
-1. Number the questions in order, one per line: '1. Question text?'
-2. Each question has exactly four options, one per line: 'A. ...', 'B. ...', 'C. ...', 'D. ...'
-3. Exactly one correct answer per question.
-4. Do not write 'A.', 'B.', 'C.' or 'D.' anywhere inside a question or option text.
-5. Do not use section headings. Mix the questions fully, like a real exam: do not follow the order of the source material, and do not cluster questions on the same topic or example together.
-6. Spread the correct answers evenly across A, B, C and D, with no pattern, and do not make the correct option longer or shorter than the others.
-7. Test examples and applications, not just definitions.
-8. At the very end, under the heading 'Answer Key', give the key in rows of 10: one line with the question numbers, then one line with the matching letters. Nothing after the key.</pre>
+      <pre class="guide-prompt" id="guide-prompt">Create exam-style multiple choice questions from my uploaded material. First, tell me the maximum number of strong, distinct questions the material can support without repeating the same fact in different words, then generate that many (or the number I specify, if lower).
+
+QUESTION QUALITY RULES:
+1. Test strong, quizzable facts only: exact numbers, percentages, temperatures, dates, names, classifications, distinctions between similar items, causes, mechanisms, examples and applications. Do not waste questions on vague statements, filler, or facts nobody would examine.
+2. Every question must test a different fact. Never ask the same fact twice in reworded form.
+3. Test examples and applications, not just definitions. Include scenario questions, reverse-identification questions, comparison questions and a few "which is NOT correct" questions.
+4. All four options must be plausible and from the same category (e.g. all percentages, all plant names, all temperatures). No joke options, no "all of the above", no "none of the above".
+5. Exactly one correct answer per question. If the material contradicts standard textbooks, key the textbook-correct answer and list the conflict separately after the answer key.
+
+DISPLAY RULES (the questions will be loaded into a quiz app):
+6. Keep each question stem to one or two short lines. Keep every option SHORT — maximum 8 words, ideally 2-5. Long options get cut off in the app.
+7. Plain text only. No bold, no italics, no markdown, no bullet points, no tables.
+8. Do not write "A.", "B.", "C." or "D." anywhere inside a question or option text. Do not number anything inside a question.
+9. Avoid symbols that may not render: write out units and values simply (e.g. "31-34 degrees C", "pH 4.6", "50 percent") unless the symbol is essential.
+10. No line breaks inside a question or option. One question per line, one option per line.
+
+FORMAT RULES:
+11. Number the questions in order: "1. Question text?"
+12. Each question has exactly four options, one per line: "A. ...", "B. ...", "C. ...", "D. ..."
+13. No section headings. Mix the questions fully like a real exam: do not follow the order of the source material, and space questions on the same topic at least 10 questions apart.
+14. Spread correct answers evenly across A, B, C and D with no pattern. Audit this before sending.
+15. The correct option must not be longer or shorter than the others, and must not repeat a distinctive word from the stem that the other options lack. Audit option lengths before sending.
+16. At the very end, under the heading "Answer Key", give the key in rows of 10: one line with the question numbers, then one line with the matching letters. Nothing after the key except the source-conflict list from rule 5, if any.
+17. No explanations, no introductions, no closing remarks. Output only the count statement, the questions, and the answer key.</pre>
       <div class="btn-row"><button class="btn primary" id="btn-copy-prompt">Copy prompt</button></div>
     </div>
   </div>

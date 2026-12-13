@@ -900,7 +900,9 @@ input[type="text"] {
 .modal h3.guide-sub { font-size: 17px; margin: 18px 0 6px; }
 .guide-prompt {
   white-space: pre-wrap;
-  word-wrap: break-word;
+  overflow-wrap: anywhere;
+  max-width: 100%;
+  box-sizing: border-box;
   background: var(--card-2);
   border: 1px solid var(--line);
   border-radius: var(--radius-sm);
