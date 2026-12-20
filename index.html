@@ -323,6 +323,15 @@
         <button class="btn ghost settings-btn" id="btn-howto">Open</button>
       </div>
     </div>
+    <div class="settings-card">
+      <div class="settings-row">
+        <div>
+          <div class="settings-label">What's new</div>
+          <div class="settings-desc">Recent fixes and updates in the latest version.</div>
+        </div>
+        <button class="btn ghost settings-btn" id="btn-whatsnew">Open</button>
+      </div>
+    </div>
     <div class="settings-card hidden" id="restore-starters-card">
       <div class="settings-row">
         <div>
@@ -428,6 +437,18 @@ FORMAT RULES:
         <button class="btn ghost" id="resume-discard">Discard</button>
         <button class="btn primary" id="resume-go">Resume</button>
       </div>
+    </div>
+  </div>
+
+  <!-- ============ WHAT'S NEW (modal) ============ -->
+  <div class="modal-backdrop hidden" id="whatsnew-modal" role="dialog" aria-modal="true" aria-labelledby="whatsnew-title">
+    <div class="modal whatsnew">
+      <div class="modal-head">
+        <h3 id="whatsnew-title">What's new</h3>
+        <button class="icon-btn" id="whatsnew-close" aria-label="Close">✕</button>
+      </div>
+      <div id="whatsnew-list"></div>
+      <div class="btn-row"><button class="btn primary" id="whatsnew-gotit">Got it</button></div>
     </div>
   </div>
 

@@ -6,7 +6,38 @@
   var LS_KEY = 'testrecall.v1';
   /* Shown in Settings → About, so Cjay can tell which version his phone
      is running. Keep in step with the service worker CACHE_NAME. */
-  var APP_VERSION = '32';
+  var APP_VERSION = '33';
+
+  /* ---------- What's New ----------
+     RULE FOR EVERY PUSH: add an entry at the TOP of CHANGELOG with the
+     new version number, the date, and short bullets for every fix or
+     feature in that push, and bump APP_VERSION + the service worker
+     CACHE_NAME to match. On the first home screen after an update the
+     app shows every entry newer than the last version the user saw,
+     once; dismissing stores the current version. First-ever installs
+     are seeded silently, with no popup. */
+  var CHANGELOG = [
+    {
+      version: 33,
+      date: '20 Dec 2026',
+      changes: [
+        'Auto-advance in Instant marking: a correct answer flashes green, then moves you to the next question after 0.4 seconds. A wrong answer stays put so you can see the correction, then you tap Next yourself.',
+        'New Settings toggle to turn Auto-advance on or off. It is on by default, and Exam simulation is unchanged.',
+        'This What\'s New popup, so every update tells you what changed the first time you open the app.',
+      ],
+    },
+  ];
+  var WHATS_NEW_KEY = 'testrecall.lastSeenVersion';
+  /* Captured before init writes anything (the theme is saved on every
+     open): true only if this device already had TestRecall data, which
+     is how an upgrade is told apart from a first-ever install. */
+  var HAD_EXISTING_DATA = false;
+  try {
+    HAD_EXISTING_DATA = !!(localStorage.getItem(LS_KEY) ||
+      localStorage.getItem('testrecall.theme') ||
+      localStorage.getItem('testrecall.autoMove') ||
+      localStorage.getItem('testrecall.inProgress'));
+  } catch (e) {}
   var PDFJS_CDN = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js';
 
   var BUILTIN = [
@@ -446,6 +477,68 @@
   function toggleAutoMove() {
     try { localStorage.setItem(AUTO_MOVE_KEY, autoMoveEnabled() ? '0' : '1'); } catch (e) {}
     applyAutoMoveToggle();
+  }
+
+  /* ---------- What's New popup ---------- */
+  var whatsNewDefersResume = false;
+  function renderWhatsNew(entries) {
+    var box = $('whatsnew-list');
+    if (!box) return;
+    box.innerHTML = '';
+    entries.forEach(function (entry) {
+      var block = el('div', 'whatsnew-entry');
+      var head = el('div', 'whatsnew-head');
+      head.appendChild(el('span', 'whatsnew-version', 'Version ' + entry.version));
+      head.appendChild(el('span', 'whatsnew-date', entry.date));
+      block.appendChild(head);
+      var list = el('ul', 'whatsnew-changes');
+      entry.changes.forEach(function (change) {
+        list.appendChild(el('li', null, change));
+      });
+      block.appendChild(list);
+      box.appendChild(block);
+    });
+  }
+  function openWhatsNew(entries) {
+    renderWhatsNew(entries);
+    var modal = $('whatsnew-modal');
+    if (!modal) return false;
+    modal.classList.remove('hidden');
+    var btn = $('whatsnew-gotit');
+    if (btn) btn.focus();
+    return true;
+  }
+  function closeWhatsNew() {
+    var modal = $('whatsnew-modal');
+    if (modal) modal.classList.add('hidden');
+    try { localStorage.setItem(WHATS_NEW_KEY, APP_VERSION); } catch (e) {}
+    if (whatsNewDefersResume) {
+      whatsNewDefersResume = false;
+      maybeShowResume();
+    }
+  }
+  /* Returns true when the popup was shown, so the caller can hold the
+     resume-quiz prompt until it is dismissed. Home screen only: this is
+     called once from init, never during a quiz. */
+  function maybeShowWhatsNew() {
+    var lastSeen = null;
+    try { lastSeen = localStorage.getItem(WHATS_NEW_KEY); } catch (e) {}
+    if (lastSeen == null && !HAD_EXISTING_DATA) {
+      /* First-ever install: seed silently, no popup. */
+      try { localStorage.setItem(WHATS_NEW_KEY, APP_VERSION); } catch (e) {}
+      return false;
+    }
+    var seen = parseInt(lastSeen, 10);
+    if (isNaN(seen)) seen = 0; /* existing user from before this popup */
+    var fresh = CHANGELOG.filter(function (entry) { return entry.version > seen; });
+    if (!fresh.length) return false;
+    whatsNewDefersResume = true;
+    if (!openWhatsNew(fresh)) { whatsNewDefersResume = false; return false; }
+    return true;
+  }
+  /* Settings → What's new reopens the latest entry any time. */
+  function showLatestWhatsNew() {
+    if (CHANGELOG.length) openWhatsNew([CHANGELOG[0]]);
   }
 
   /* ---------- offline toast ---------- */
@@ -1678,6 +1771,10 @@
     on('settings-theme', 'click', toggleTheme);
     applyAutoMoveToggle();
     on('settings-automove', 'click', toggleAutoMove);
+    on('btn-whatsnew', 'click', showLatestWhatsNew);
+    on('whatsnew-gotit', 'click', closeWhatsNew);
+    on('whatsnew-close', 'click', closeWhatsNew);
+    on('whatsnew-modal', 'click', function (ev) { if (ev.target === $('whatsnew-modal')) closeWhatsNew(); });
 
     /* ---------- hamburger menu ---------- */
     var menu = $('menu-dropdown');
@@ -1744,7 +1841,8 @@
     on('add-modal', 'click', function (ev) { if (ev.target === $('add-modal')) closeAddModal(); });
     document.addEventListener('keydown', function (ev) {
       if (ev.key !== 'Escape') return;
-      if (!$('course-modal').classList.contains('hidden')) closeCourseModal();
+      if (!$('whatsnew-modal').classList.contains('hidden')) closeWhatsNew();
+      else if (!$('course-modal').classList.contains('hidden')) closeCourseModal();
       else if (!$('add-modal').classList.contains('hidden')) closeAddModal();
       else if (!$('guide-modal').classList.contains('hidden')) closeGuideModal();
       else if (!$('start-modal').classList.contains('hidden')) closeStartModal();
@@ -1757,6 +1855,7 @@
        the popped entry is restored so the next Back still goes to the
        previous screen. */
     function closeTopModal() {
+      if (!$('whatsnew-modal').classList.contains('hidden')) { closeWhatsNew(); return true; }
       if (!$('course-modal').classList.contains('hidden')) { closeCourseModal(); return true; }
       if (!$('add-modal').classList.contains('hidden')) { closeAddModal(); return true; }
       if (!$('guide-modal').classList.contains('hidden')) { closeGuideModal(); return true; }
@@ -1966,7 +2065,8 @@
 
     loadBuiltin().then(function () {
       renderHome();
-      maybeShowResume();
+      /* What's New first; the resume prompt waits until it is dismissed. */
+      if (!maybeShowWhatsNew()) maybeShowResume();
     });
     show('home');
   }

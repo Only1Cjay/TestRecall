@@ -1210,3 +1210,38 @@ body { font-weight: 600; }
 .option { font-weight: 650; }
 .miss-card, .miss-opt, .sample, .review-row, .guide-prompt { font-weight: 550; }
 .miss-q, .sample-q, .review-row-q { font-weight: 700; }
+
+/* ---------- What's New popup ---------- */
+.modal.whatsnew { max-height: 88vh; overflow-y: auto; }
+.whatsnew-entry + .whatsnew-entry { margin-top: 18px; padding-top: 16px; border-top: 1px solid var(--line); }
+.whatsnew-head { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; }
+.whatsnew-version {
+  background: linear-gradient(135deg, #2E7DD1, #1D5FA8);
+  color: #FFFFFF;
+  font-family: var(--font-head);
+  font-size: 13px;
+  font-weight: 800;
+  padding: 4px 12px;
+  border-radius: 999px;
+}
+.whatsnew-date { color: var(--muted); font-size: 13px; font-weight: 600; }
+.whatsnew-changes { margin: 0; padding: 0; list-style: none; }
+.whatsnew-changes li {
+  position: relative;
+  color: var(--text-soft);
+  font-size: 15px;
+  line-height: 1.5;
+  padding-left: 20px;
+  margin-bottom: 8px;
+}
+.whatsnew-changes li:last-child { margin-bottom: 0; }
+.whatsnew-changes li::before {
+  content: '';
+  position: absolute;
+  left: 2px;
+  top: 9px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--accent);
+}
