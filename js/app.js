@@ -6,7 +6,7 @@
   var LS_KEY = 'testrecall.v1';
   /* Shown in Settings → About, so Cjay can tell which version his phone
      is running. Keep in step with the service worker CACHE_NAME. */
-  var APP_VERSION = '30';
+  var APP_VERSION = '31';
   var PDFJS_CDN = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js';
 
   var BUILTIN = [
@@ -431,6 +431,23 @@
     applyTheme(cur === 'dark' ? 'light' : 'dark');
   }
 
+  /* ---------- auto-move: Instant marking only, on by default ---------- */
+  var AUTO_MOVE_KEY = 'testrecall.autoMove';
+  function autoMoveEnabled() {
+    try { return localStorage.getItem(AUTO_MOVE_KEY) !== '0'; } catch (e) { return true; }
+  }
+  function applyAutoMoveToggle() {
+    var btn = $('settings-automove');
+    var label = $('settings-automove-label');
+    var onState = autoMoveEnabled();
+    if (label) label.textContent = onState ? 'On' : 'Off';
+    if (btn) btn.setAttribute('aria-pressed', String(onState));
+  }
+  function toggleAutoMove() {
+    try { localStorage.setItem(AUTO_MOVE_KEY, autoMoveEnabled() ? '0' : '1'); } catch (e) {}
+    applyAutoMoveToggle();
+  }
+
   /* ---------- offline toast ---------- */
   var toastTimer = null;
   function showToast(msg, sticky) {
@@ -511,6 +528,7 @@
   }
   function renderSettings() {
     applyTheme(document.documentElement.getAttribute('data-theme') || 'light');
+    applyAutoMoveToggle();
     var restore = $('restore-starters-card');
     if (restore) restore.classList.toggle('hidden', !(state.hiddenStarters && state.hiddenStarters.length));
     var list = $('uploads-list');
@@ -801,6 +819,7 @@
   var quiz = null; // {setId, title, items, pos, picked{}, flagged:Set, startedAt, timerId, mode, isMissedReview, saveAttempt}
 
   function startQuiz(opts) {
+    cancelAutoMove();
     // opts: {setId, subset, timeLimit, mode, isMissedReview, title}
     var set = opts.isMissedReview ? null : getSet(opts.setId);
     if (!opts.isMissedReview && (!set || !set.questions)) return;
@@ -853,6 +872,7 @@
 
   function endOnTimeout() {
     if (!quiz) return;
+    cancelAutoMove();
     clearInterval(quiz.timerId);
     $('grid-backdrop').classList.add('hidden');
     $('confirm-modal').classList.add('hidden');
@@ -891,6 +911,7 @@
     return null;
   }
   function buildQuizFromSaved(saved) {
+    cancelAutoMove();
     if (quiz && quiz.timerId) clearInterval(quiz.timerId);
     quiz = {
       setId: saved.setId, title: saved.title, items: saved.items, pos: saved.pos,
@@ -1020,6 +1041,31 @@
 
   function answeredCount() { return Object.keys(quiz.picked).length; }
 
+  /* Auto-move timer lives on the quiz object so a new/resumed session
+     never inherits a pending move. Any manual navigation, flagging,
+     exit or submit cancels it; the callback also re-checks that the
+     same quiz is still on the same question before moving. */
+  function cancelAutoMove() {
+    if (quiz && quiz.autoMoveTimer) {
+      clearTimeout(quiz.autoMoveTimer);
+      quiz.autoMoveTimer = null;
+    }
+  }
+  function scheduleAutoMove(fromPos) {
+    cancelAutoMove();
+    var ref = quiz;
+    ref.autoMoveTimer = setTimeout(function () {
+      ref.autoMoveTimer = null;
+      if (quiz !== ref || ref.submitted || ref.pos !== fromPos) return;
+      if (ref.pos < ref.items.length - 1) {
+        ref.pos++;
+        renderQuestion();
+      } else {
+        submitQuiz();
+      }
+    }, 400);
+  }
+
   function renderQuestion() {
     var item = quiz.items[quiz.pos];
     $('quiz-qnum').textContent = 'Question ' + (quiz.pos + 1) + ' of ' + quiz.items.length;
@@ -1066,8 +1112,16 @@
       if (marked && isCorrectOpt) b.appendChild(el('span', 'opt-check', '✓'));
       b.addEventListener('click', function () {
         if (marked) return; // instant marking locks the question once answered
+        if (quiz.autoMoveTimer) return; // a move is already pending
         quiz.picked[quiz.pos] = i;
         renderQuestion();
+        /* Correct in Instant marking: brief green flash, then move on.
+           Wrong: stay put so the correction can be read; Next is manual.
+           Only scheduled from this tap, so revisiting an answered
+           question never auto-moves. */
+        if (quiz.mode === 'instant' && autoMoveEnabled() && opt.letter === item.answer) {
+          scheduleAutoMove(quiz.pos);
+        }
       });
       box.appendChild(b);
     });
@@ -1090,6 +1144,7 @@
       if (quiz.picked[i] != null) b.classList.add('answered');
       if (quiz.flagged[i]) b.classList.add('flagged');
       b.addEventListener('click', function () {
+        cancelAutoMove();
         quiz.pos = i;
         $('grid-backdrop').classList.add('hidden');
         renderQuestion();
@@ -1115,6 +1170,7 @@
   }
 
   function submitQuiz() {
+    cancelAutoMove();
     quiz.submitted = true;
     clearInProgress();
     var result = grade();
@@ -1620,6 +1676,8 @@
     if (verEl) verEl.textContent = 'Version ' + APP_VERSION;
     on('theme-toggle', 'click', toggleTheme);
     on('settings-theme', 'click', toggleTheme);
+    applyAutoMoveToggle();
+    on('settings-automove', 'click', toggleAutoMove);
 
     /* ---------- hamburger menu ---------- */
     var menu = $('menu-dropdown');
@@ -1773,13 +1831,16 @@
     on('btn-review-save', 'click', function () { if (editSetId) saveEdit(); else saveImport(); });
 
     on('quiz-flag', 'click', function () {
+      cancelAutoMove();
       quiz.flagged[quiz.pos] = !quiz.flagged[quiz.pos];
       renderQuestion();
     });
     on('quiz-prev', 'click', function () {
+      cancelAutoMove();
       if (quiz.pos > 0) { quiz.pos--; renderQuestion(); }
     });
     on('quiz-next', 'click', function () {
+      cancelAutoMove();
       if (quiz.pos < quiz.items.length - 1) { quiz.pos++; renderQuestion(); }
       else askSubmit();
     });
@@ -1797,7 +1858,7 @@
     });
     on('grid-close', 'click', function () { $('grid-backdrop').classList.add('hidden'); });
     on('grid-backdrop', 'click', function (ev) { if (ev.target === $('grid-backdrop')) $('grid-backdrop').classList.add('hidden'); });
-    on('quiz-submit', 'click', askSubmit);
+    on('quiz-submit', 'click', function () { cancelAutoMove(); askSubmit(); });
     on('quiz-exit', 'click', function () {
       askConfirm({
         title: 'Leave this attempt?',
@@ -1805,6 +1866,7 @@
         cancelLabel: 'Stay',
         confirmLabel: 'Leave',
         onConfirm: function () {
+          cancelAutoMove();
           clearInterval(quiz.timerId);
           saveInProgress();
           quiz = null;

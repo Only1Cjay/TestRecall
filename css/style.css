@@ -934,6 +934,7 @@ input[type="text"] {
 .settings-desc { color: var(--text-soft); font-size: 13px; margin-top: 2px; }
 .settings-btn { width: auto; min-height: 42px; padding: 8px 16px; flex: 0 0 auto; display: inline-flex; align-items: center; gap: 8px; }
 .settings-btn svg { width: 17px; height: 17px; flex: 0 0 auto; }
+.settings-btn[aria-pressed="true"] { background: linear-gradient(135deg, #2E7DD1, #1D5FA8); border-color: transparent; color: #FFFFFF; }
 .upload-day {
   font-family: var(--font-head);
   font-size: 14px;
