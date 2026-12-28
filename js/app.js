@@ -6,7 +6,7 @@
   var LS_KEY = 'testrecall.v1';
   /* Shown in Settings → About, so Cjay can tell which version his phone
      is running. Keep in step with the service worker CACHE_NAME. */
-  var APP_VERSION = '36';
+  var APP_VERSION = '37';
 
   /* ---------- What's New ----------
      RULE FOR EVERY PUSH: add an entry at the TOP of CHANGELOG with the
@@ -17,6 +17,15 @@
      once; dismissing stores the current version. First-ever installs
      are seeded silently, with no popup. */
   var CHANGELOG = [
+    {
+      version: 37,
+      date: '28 Dec 2026',
+      changes: [
+        'Desktop layout, properly this time: the laptop view now matches the approved preview screen for screen — real sidebar with your streak, wide dashboard with folders and recent sets side by side, a real Folders screen, stats with a weekly chart and accuracy by course, two-column settings with the navy cloud card, and the question grid beside the question during a quiz.',
+        'Start screen refreshed: Instant marking is the new default (change it any time in Settings → Default mode), with No timer / 5 / 10 / 20 minute presets plus custom minutes.',
+        'Phones keep the same layout and behaviour, with the new Folders screen behind the Folders tab.',
+      ],
+    },
     {
       version: 36,
       date: '28 Dec 2026',
@@ -86,7 +95,7 @@
   /* Full names shown as the subtitle on course cards ("7 sets · Microbiology").
      Custom courses keep the full name entered in the + course modal. */
   var COURSE_NAMES = {
-    'PHM 201': 'Microbiology',
+    'PHM 201': 'Pharmaceutical Microbiology',
     'PCG': 'Pharmacognosy',
     'PCH 201': 'Pharmaceutical Chemistry',
     'PCT': 'Pharmaceutics',
@@ -152,7 +161,7 @@
      stack never grows on the way home) and for results (so Back from
      results goes to the course, never back into a submitted quiz).
      popstate (in init) walks the stack back. v28. */
-  var screens = ['home', 'course', 'quiz', 'results', 'settings', 'stats'];
+  var screens = ['home', 'folders', 'course', 'quiz', 'results', 'settings', 'stats'];
   var currentCourse = null; // course open on the course screen, if any
   var homeQuery = '';
   var courseQuery = '';
@@ -180,8 +189,11 @@
     if (fab) fab.classList.toggle('hidden', name !== 'home');
     var nav = $('bottom-nav');
     if (nav) {
+      /* On desktop the nav is the sidebar and stays during a quiz
+         (CSS overrides .hidden there); on phones it hides as before. */
       nav.classList.toggle('hidden', name === 'quiz');
-      var activeNav = name === 'course' ? 'folders' : name;
+      var activeNav = name === 'course' ? 'folders'
+        : (name === 'quiz' || name === 'results') ? 'home' : name;
       nav.querySelectorAll('.bottom-nav-item').forEach(function (b) {
         b.classList.toggle('active', b.getAttribute('data-nav') === activeNav);
       });
@@ -293,6 +305,7 @@
     if (s.lastDate === today) return s;
     var y = new Date(); y.setDate(y.getDate() - 1);
     s.count = (s.lastDate === localDayString(y)) ? s.count + 1 : 1;
+    s.best = Math.max(s.best || 0, s.count);
     s.lastDate = today;
     try { localStorage.setItem(STREAK_KEY, JSON.stringify(s)); } catch (e) {}
     return s;
@@ -300,12 +313,32 @@
   function renderStreak() {
     var s = loadStreak();
     var chip = $('streak-chip');
-    if (!chip) return;
-    if (s.count >= 1) {
-      chip.classList.remove('hidden');
-      $('streak-text').textContent = s.count + '-day streak';
-    } else {
-      chip.classList.add('hidden');
+    if (chip) {
+      if (s.count >= 1) {
+        chip.classList.remove('hidden');
+        $('streak-text').textContent = s.count + '-day streak';
+      } else {
+        chip.classList.add('hidden');
+      }
+    }
+    /* Desktop sidebar streak card: real count, week dots lit for the
+       days (Mon–Sun of this week) with a submitted attempt. */
+    var num = $('sidebar-streak-num');
+    if (num) num.textContent = s.count + (s.count === 1 ? ' day' : ' days');
+    var dots = $('sidebar-week-dots');
+    if (dots) {
+      var daysWithAttempts = {};
+      allAttempts().forEach(function (a) {
+        if (a.date) daysWithAttempts[localDayString(new Date(a.date))] = true;
+      });
+      var monday = new Date();
+      monday.setHours(0, 0, 0, 0);
+      monday.setDate(monday.getDate() - ((monday.getDay() + 6) % 7));
+      Array.prototype.forEach.call(dots.children, function (dot, i) {
+        var d = new Date(monday);
+        d.setDate(monday.getDate() + i);
+        dot.classList.toggle('on', !!daysWithAttempts[localDayString(d)]);
+      });
     }
   }
 
@@ -325,20 +358,78 @@
   function computeStats() {
     var atts = allAttempts();
     var weekAgo = Date.now() - 7 * 24 * 60 * 60 * 1000;
-    var wkScore = 0, wkTotal = 0, seconds = 0, answered = 0;
+    var wkScore = 0, wkTotal = 0, seconds = 0, seconds7d = 0, answered = 0;
+    var scoreAll = 0, totalAll = 0;
     atts.forEach(function (a) {
       seconds += a.seconds;
       answered += a.total;
-      if (a.date >= weekAgo) { wkScore += a.score; wkTotal += a.total; }
+      scoreAll += a.score; totalAll += a.total;
+      if (a.date >= weekAgo) { wkScore += a.score; wkTotal += a.total; seconds7d += a.seconds; }
     });
+    var streakData = loadStreak();
     return {
       attempts: atts.length,
       last: atts.length ? atts[0] : null,
       accuracy7d: wkTotal ? Math.round((wkScore / wkTotal) * 100) : null,
+      accuracyAll: totalAll ? Math.round((scoreAll / totalAll) * 100) : null,
       seconds: seconds,
+      seconds7d: seconds7d,
       answered: answered,
-      streak: loadStreak().count || 0,
+      streak: streakData.count || 0,
+      streakBest: Math.max(streakData.best || 0, streakData.count || 0),
     };
+  }
+  /* Minutes practised each day Mon–Sun of the current week, from the
+     seconds stored on each attempt. */
+  function weekPractice() {
+    var monday = new Date();
+    monday.setHours(0, 0, 0, 0);
+    monday.setDate(monday.getDate() - ((monday.getDay() + 6) % 7));
+    var days = [];
+    for (var i = 0; i < 7; i++) {
+      var d = new Date(monday);
+      d.setDate(monday.getDate() + i);
+      days.push({ label: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'][i], key: localDayString(d), seconds: 0, today: localDayString(d) === localDayString(new Date()) });
+    }
+    allAttempts().forEach(function (a) {
+      if (!a.date) return;
+      var key = localDayString(new Date(a.date));
+      days.forEach(function (d) { if (d.key === key) d.seconds += a.seconds; });
+    });
+    return days;
+  }
+  /* Overall accuracy per course, from every stored attempt whose set
+     still exists (deleted sets have no course to file under). */
+  function courseAccuracy() {
+    var byCourse = {};
+    allAttempts().forEach(function (a) {
+      var set = getSet(a.setId);
+      if (!set || !a.total) return;
+      if (!byCourse[set.course]) byCourse[set.course] = { score: 0, total: 0 };
+      byCourse[set.course].score += a.score;
+      byCourse[set.course].total += a.total;
+    });
+    return Object.keys(byCourse).map(function (course) {
+      return { course: course, pct: Math.round((byCourse[course].score / byCourse[course].total) * 100) };
+    }).sort(function (a, b) { return b.pct - a.pct; });
+  }
+  function fmtPracticeTimeLong(sec) {
+    if (!sec) return '0m';
+    var h = Math.floor(sec / 3600);
+    var m = Math.round((sec % 3600) / 60);
+    if (m === 60) { h++; m = 0; }
+    return h ? h + 'h ' + m + 'm' : m + 'm';
+  }
+  function relativeWhen(ts) {
+    if (!ts) return 'Not attempted';
+    var startOf = function (x) { return new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime(); };
+    var diff = Math.round((startOf(new Date()) - startOf(new Date(ts))) / 86400000);
+    if (diff <= 0) return 'Today';
+    if (diff === 1) return 'Yesterday';
+    if (diff < 7) return diff + ' days ago';
+    if (diff < 14) return 'Last week';
+    if (diff < 30) return Math.floor(diff / 7) + ' weeks ago';
+    return fmtDate(ts);
   }
   function fmtPracticeTime(sec) {
     if (!sec) return '—';
@@ -366,12 +457,12 @@
     var grid = el('div', 'bento-grid');
     // Continue hero: the set of the most recent attempt; before any
     // attempt, the first available set as a starting point.
-    var heroSet = null, heroLabel = 'START HERE';
-    if (st.last) { heroSet = getSet(st.last.setId); heroLabel = 'CONTINUE'; }
+    var heroSet = null, heroLabel = 'Start here';
+    if (st.last) { heroSet = getSet(st.last.setId); heroLabel = 'Continue'; }
     if (!heroSet || !heroSet.questions) {
       heroSet = null;
       allSets().forEach(function (set) { if (!heroSet && set.questions) heroSet = set; });
-      heroLabel = 'START HERE';
+      heroLabel = 'Start here';
     }
     if (heroSet) {
       var hero = el('div', 'bento-tile hero-tile');
@@ -379,25 +470,81 @@
       heroText.appendChild(el('div', 'tile-label hero-label', heroLabel));
       heroText.appendChild(el('div', 'hero-title', heroSet.title));
       heroText.appendChild(el('div', 'hero-sub', heroSet.course + ' · ' + heroSet.questions.length + ' questions'));
+      /* Desktop hero progress, from the set's real last attempt. */
+      var heroLast = lastAttempt(heroSet.id);
+      var heroBest = bestScore(heroSet.id);
+      var answeredLast = heroLast ? Math.min(heroLast.total, heroSet.questions.length) : 0;
+      var progress = el('div', 'hero-progress desktop-only');
+      var bar = el('div', 'hero-bar');
+      var fill = el('i');
+      fill.style.width = (heroSet.questions.length ? Math.round((answeredLast / heroSet.questions.length) * 100) : 0) + '%';
+      bar.appendChild(fill);
+      progress.appendChild(bar);
+      progress.appendChild(el('p', null, heroLast
+        ? answeredLast + ' of ' + heroSet.questions.length + ' answered last session · best score ' + heroBest + '%'
+        : 'Not attempted yet — your best score will land here.'));
+      heroText.appendChild(progress);
       hero.appendChild(heroText);
-      var startBtn = el('button', 'hero-start', 'Start');
+      var heroActions = el('div', 'hero-actions');
+      var startBtn = el('button', 'hero-start');
+      startBtn.innerHTML = '<svg class="desktop-only" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 5l12 7-12 7z"/></svg>Start';
       startBtn.addEventListener('click', function () { askStart(heroSet.id, null); });
-      hero.appendChild(startBtn);
+      heroActions.appendChild(startBtn);
+      var browseBtn = el('button', 'hero-browse desktop-only', 'Browse all sets');
+      browseBtn.addEventListener('click', function () { renderFolders(); show('folders'); });
+      heroActions.appendChild(browseBtn);
+      hero.appendChild(heroActions);
       grid.appendChild(hero);
     }
     grid.appendChild(bentoTile('', '<div class="tile-icon flame"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8.5 14.5A2.5 2.5 0 0 0 11 12c0-1.38-.5-2-1-3-1.072-2.143-.224-4.054 2-6 .5 2.5 2 4.9 4 6.5 2 1.6 3 3.5 3 5.5a7 7 0 1 1-14 0c0-1.153.433-2.294 1-3a2.5 2.5 0 0 0 2.5 2.5z"/></svg></div>' +
-      '<div class="tile-num">' + st.streak + '</div><div class="tile-label">DAY STREAK</div>'));
+      '<div class="tile-num">' + st.streak + '</div><div class="tile-label">Day streak</div>' +
+      '<div class="tile-sub desktop-only">' + (st.streak ? 'Keep it burning' : 'Finish a set to start') + '</div>'));
     var lastPct = st.last && st.last.total ? Math.round((st.last.score / st.last.total) * 100) : null;
     var lastSet = st.last ? getSet(st.last.setId) : null;
     grid.appendChild(bentoTile('tile-row', miniRing(lastPct, lastPct == null ? '—' : lastPct + '%') +
-      '<div><div class="tile-label">LAST SCORE</div><div class="tile-sub">' +
-      (st.last ? esc(lastSet ? lastSet.title : 'Set') + '<br>' + st.last.score + ' / ' + st.last.total : 'No attempts yet') +
+      '<div><div class="tile-label">Last score</div><div class="tile-sub">' +
+      (st.last ? esc(lastSet ? lastSet.title : 'Set') + '<span class="mobile-only"><br>' + st.last.score + ' / ' + st.last.total + '</span>' : 'No attempts yet') +
       '</div></div>'));
-    grid.appendChild(bentoTile('', '<div class="tile-num">' + (st.accuracy7d == null ? '—' : st.accuracy7d + '%') +
-      '</div><div class="tile-label">ACCURACY</div><div class="tile-sub">last 7 days</div>'));
-    grid.appendChild(bentoTile('', '<div class="tile-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></div>' +
-      '<div class="tile-num">' + fmtPracticeTime(st.seconds) + '</div><div class="tile-label">PRACTICE TIME</div>'));
+    grid.appendChild(bentoTile('', '<div class="tile-icon target desktop-only"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1" fill="currentColor"/></svg></div>' +
+      '<div class="tile-num">' + (st.accuracy7d == null ? '—' : st.accuracy7d + '%') +
+      '</div><div class="tile-label">Accuracy</div><div class="tile-sub"><span class="mobile-only">last 7 days</span><span class="desktop-only">Last 7 days</span></div>'));
+    grid.appendChild(bentoTile('', '<div class="tile-icon clock"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></div>' +
+      '<div class="tile-num"><span class="mobile-only">' + fmtPracticeTime(st.seconds) + '</span><span class="desktop-only">' + fmtPracticeTimeLong(st.seconds7d) + '</span></div><div class="tile-label">Practice time</div>' +
+      '<div class="tile-sub desktop-only">This week</div>'));
     box.appendChild(grid);
+  }
+  /* One set row, shared by Recent sets (home) and All sets (folders):
+     book thumb, title, course · questions · when, score pill, chevron.
+     On phones the Start button stays; on desktop the row itself is
+     the button, like the preview. */
+  function setRowEl(set) {
+    var last = lastAttempt(set.id);
+    var pct = last && last.total ? Math.round((last.score / last.total) * 100) : null;
+    var row = el('div', 'recent-card set-row');
+    var thumb = el('div', 'set-thumb desktop-only');
+    thumb.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 4a2 2 0 0 1 2-2h12v18H7a2 2 0 0 0-2 2z"/><path d="M5 20a2 2 0 0 1 2-2h12"/></svg>';
+    row.appendChild(thumb);
+    var text = el('div', 'recent-text');
+    text.appendChild(el('div', 'recent-title', set.title));
+    var meta = el('div', 'tile-sub set-row-meta');
+    meta.innerHTML = esc(set.course) + ' · ' + set.questions.length + ' questions' +
+      '<span class="desktop-only"> · ' + esc(relativeWhen(last && last.date)) + '</span>';
+    text.appendChild(meta);
+    row.appendChild(text);
+    var pill = el('span', 'pill score-pill ' + (pct == null ? 'score-none' : pct >= 80 ? 'score-good' : 'score-mid'));
+    pill.innerHTML = pct == null
+      ? '<span class="mobile-only">Not started</span><span class="desktop-only">New</span>'
+      : pct + '%';
+    row.appendChild(pill);
+    var btn = el('button', 'recent-start', 'Start');
+    btn.setAttribute('aria-label', 'Start ' + set.title);
+    btn.addEventListener('click', function (ev) { ev.stopPropagation(); askStart(set.id, null); });
+    row.appendChild(btn);
+    var chev = el('span', 'set-row-chev desktop-only');
+    chev.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>';
+    row.appendChild(chev);
+    row.addEventListener('click', function () { askStart(set.id, null); });
+    return row;
   }
   function renderRecentSets() {
     var box = $('recent-sets');
@@ -408,28 +555,50 @@
       var la = lastAttempt(a.id), lb = lastAttempt(b.id);
       return ((lb && lb.date) || 0) - ((la && la.date) || 0);
     });
-    sets.slice(0, 3).forEach(function (set) {
-      var last = lastAttempt(set.id);
-      var row = el('div', 'recent-card');
-      var text = el('div', 'recent-text');
-      text.appendChild(el('div', 'recent-title', set.title));
-      text.appendChild(el('div', 'tile-sub', set.course + ' · ' + set.questions.length + ' questions'));
-      row.appendChild(text);
-      row.appendChild(el('span', 'pill' + (last ? '' : ' starter'),
-        last && last.total ? Math.round((last.score / last.total) * 100) + '%' : 'Not started'));
-      var btn = el('button', 'recent-start', 'Start');
-      btn.setAttribute('aria-label', 'Start ' + set.title);
-      btn.addEventListener('click', function () { askStart(set.id, null); });
-      row.appendChild(btn);
-      box.appendChild(row);
-    });
+    /* Five rows like the preview; phones show the first three. */
+    sets.slice(0, 5).forEach(function (set) { box.appendChild(setRowEl(set)); });
     if (!sets.length) box.appendChild(el('p', 'sub', 'No sets yet — add one with the + button.'));
+  }
+  /* Folders screen: course cards in a wide grid + every set as a row,
+     filtered by its own search box. */
+  var foldersQuery = '';
+  function renderFolders() {
+    var gridBox = $('folders-grid');
+    var listBox = $('all-sets-list');
+    if (!gridBox || !listBox) return;
+    var q = (foldersQuery || '').trim().toLowerCase();
+    gridBox.innerHTML = '';
+    var grid = el('div', 'bento-grid course-grid folders-wide');
+    visibleCourses().filter(function (c) {
+      return !q || c.toLowerCase().indexOf(q) !== -1 ||
+        courseFullName(c).toLowerCase().indexOf(q) !== -1;
+    }).forEach(function (c) { grid.appendChild(courseCard(c)); });
+    gridBox.appendChild(grid);
+    listBox.innerHTML = '';
+    var sets = allSets().filter(function (set) {
+      return set.questions && (!q || set.title.toLowerCase().indexOf(q) !== -1 ||
+        set.course.toLowerCase().indexOf(q) !== -1);
+    });
+    sets.sort(function (a, b) {
+      var la = lastAttempt(a.id), lb = lastAttempt(b.id);
+      return ((lb && lb.date) || 0) - ((la && la.date) || 0);
+    });
+    if (!sets.length) {
+      listBox.appendChild(el('p', 'sub empty-note', q
+        ? 'No sets match "' + foldersQuery.trim() + '" yet.'
+        : 'No sets yet — add one with the + button.'));
+      return;
+    }
+    var card = el('div', 'all-sets-card');
+    sets.forEach(function (set) { card.appendChild(setRowEl(set)); });
+    listBox.appendChild(card);
   }
   function renderStats() {
     var box = $('stats-content');
     if (!box) return;
     box.innerHTML = '';
     var st = computeStats();
+    var mobile = el('div', 'stats-mobile');
     var grid = el('div', 'bento-grid');
     grid.appendChild(bentoTile('', '<div class="tile-num">' + st.streak + '</div><div class="tile-label">DAY STREAK</div>'));
     grid.appendChild(bentoTile('', '<div class="tile-num">' + (st.accuracy7d == null ? '—' : st.accuracy7d + '%') + '</div><div class="tile-label">ACCURACY</div><div class="tile-sub">last 7 days</div>'));
@@ -438,10 +607,97 @@
     grid.appendChild(bentoTile('', '<div class="tile-num">' + fmtPracticeTime(st.seconds) + '</div><div class="tile-label">PRACTICE TIME</div>'));
     var lastPct = st.last && st.last.total ? Math.round((st.last.score / st.last.total) * 100) : null;
     grid.appendChild(bentoTile('', '<div class="tile-num">' + (lastPct == null ? '—' : lastPct + '%') + '</div><div class="tile-label">LAST SCORE</div>'));
-    box.appendChild(grid);
+    mobile.appendChild(grid);
     if (!st.attempts) {
-      box.appendChild(el('p', 'sub stats-empty', 'No attempts yet — finish a set and your stats will gather here.'));
+      mobile.appendChild(el('p', 'sub stats-empty', 'No attempts yet — finish a set and your stats will gather here.'));
     }
+    box.appendChild(mobile);
+    box.appendChild(renderStatsDesktop(st));
+  }
+  /* Desktop stats, exactly as the preview: four tiles, weekly bar
+     chart, accuracy by course, recent attempts — all from stored
+     attempts, with honest empty states. */
+  function renderStatsDesktop(st) {
+    var wrap = el('div', 'stats-desktop desktop-only');
+    var setsAttempted = Object.keys(state.attempts || {}).filter(function (id) {
+      return (state.attempts[id] || []).length;
+    }).length;
+    var tiles = el('div', 'stats-tiles');
+    tiles.appendChild(bentoTile('', '<div class="tile-num">' + st.answered.toLocaleString() + '</div><div class="tile-label">Questions answered</div><div class="tile-sub">Across ' + setsAttempted + (setsAttempted === 1 ? ' set' : ' sets') + '</div>'));
+    tiles.appendChild(bentoTile('', '<div class="tile-num">' + (st.accuracyAll == null ? '—' : st.accuracyAll + '%') + '</div><div class="tile-label">Overall accuracy</div><div class="tile-sub">' + (st.accuracy7d == null ? 'No attempts this week' : st.accuracy7d + '% in the last 7 days') + '</div>'));
+    tiles.appendChild(bentoTile('', '<div class="tile-num">' + st.streak + (st.streak === 1 ? ' day' : ' days') + '</div><div class="tile-label">Current streak</div><div class="tile-sub">Best: ' + st.streakBest + (st.streakBest === 1 ? ' day' : ' days') + '</div>'));
+    tiles.appendChild(bentoTile('', '<div class="tile-num">' + fmtPracticeTimeLong(st.seconds) + '</div><div class="tile-label">Total practice</div><div class="tile-sub">All time</div>'));
+    wrap.appendChild(tiles);
+
+    var grid = el('div', 'stats-grid');
+    var weekPanel = el('div', 'stats-panel');
+    weekPanel.appendChild(el('h3', null, 'Practice this week'));
+    weekPanel.appendChild(el('p', 'panel-sub', 'Minutes per day · today highlighted'));
+    var days = weekPractice();
+    var maxSec = Math.max.apply(null, days.map(function (d) { return d.seconds; }).concat([60]));
+    var chart = el('div', 'week-chart');
+    days.forEach(function (d) {
+      var mins = Math.round(d.seconds / 60);
+      var col = el('div', 'week-col');
+      col.appendChild(el('div', 'week-min', mins + 'm'));
+      var barEl = el('div', 'week-bar' + (d.today ? ' today' : ''));
+      barEl.style.height = Math.max(8, Math.round((d.seconds / maxSec) * 118)) + 'px';
+      barEl.title = d.label + ': ' + mins + ' minutes';
+      col.appendChild(barEl);
+      col.appendChild(el('div', 'week-day', d.label));
+      chart.appendChild(col);
+    });
+    weekPanel.appendChild(chart);
+    grid.appendChild(weekPanel);
+
+    var coursePanel = el('div', 'stats-panel');
+    coursePanel.appendChild(el('h3', null, 'Accuracy by course'));
+    coursePanel.appendChild(el('p', 'panel-sub', "Where you're strongest — and where to push"));
+    var acc = courseAccuracy();
+    if (!acc.length) {
+      coursePanel.appendChild(el('p', 'sub panel-empty', 'Finish a set and your course accuracy will show here.'));
+    }
+    acc.forEach(function (c) {
+      var row = el('div', 'course-acc-row');
+      var top = el('div', 'course-acc-top');
+      var full = courseFullName(c.course);
+      top.appendChild(el('span', null, c.course + (full ? ' · ' + full : '')));
+      top.appendChild(el('span', 'course-acc-pct', c.pct + '%'));
+      row.appendChild(top);
+      var barWrap = el('div', 'acc-bar');
+      var fill = el('i');
+      fill.style.width = c.pct + '%';
+      barWrap.appendChild(fill);
+      row.appendChild(barWrap);
+      coursePanel.appendChild(row);
+    });
+    grid.appendChild(coursePanel);
+    wrap.appendChild(grid);
+
+    var title = el('h2', 'section-title-desktop', 'Recent attempts');
+    wrap.appendChild(title);
+    var attemptsCard = el('div', 'all-sets-card attempts-card');
+    var recent = allAttempts().slice(0, 4);
+    if (!recent.length) {
+      attemptsCard.appendChild(el('p', 'sub empty-note', 'No attempts yet — finish a set and it will land here.'));
+    }
+    recent.forEach(function (a) {
+      var set = getSet(a.setId);
+      var pct = a.total ? Math.round((a.score / a.total) * 100) : 0;
+      var row = el('div', 'recent-card set-row attempt-row');
+      var thumb = el('div', 'set-thumb');
+      thumb.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 4a2 2 0 0 1 2-2h12v18H7a2 2 0 0 0-2 2z"/><path d="M5 20a2 2 0 0 1 2-2h12"/></svg>';
+      row.appendChild(thumb);
+      var text = el('div', 'recent-text');
+      text.appendChild(el('div', 'recent-title', set ? set.title : 'Deleted set'));
+      text.appendChild(el('div', 'tile-sub set-row-meta',
+        (set ? set.course + ' · ' : '') + a.total + ' questions · ' + relativeWhen(a.date)));
+      row.appendChild(text);
+      row.appendChild(el('span', 'pill score-pill ' + (pct >= 80 ? 'score-good' : 'score-mid'), pct + '%'));
+      attemptsCard.appendChild(row);
+    });
+    wrap.appendChild(attemptsCard);
+    return wrap;
   }
 
   /* ---------- missed questions, across a whole course ----------
@@ -477,6 +733,9 @@
     if (m) m.setAttribute('content', t === 'dark' ? '#0D1526' : '#EAF1F9');
     var sl = $('settings-theme-label');
     if (sl) sl.textContent = t === 'dark' ? 'Light' : 'Dark';
+    document.querySelectorAll('#appearance-seg button').forEach(function (b) {
+      b.classList.toggle('on', b.getAttribute('data-appearance') === t);
+    });
     try { localStorage.setItem(THEME_KEY, t); } catch (e) {}
   }
   function toggleTheme() {
@@ -495,6 +754,22 @@
     var onState = autoMoveEnabled();
     if (label) label.textContent = onState ? 'On' : 'Off';
     if (btn) btn.setAttribute('aria-pressed', String(onState));
+    var sw = $('settings-automove-switch');
+    if (sw) sw.checked = onState;
+  }
+  /* Default quiz mode, pre-selected in the start modal. Instant
+     marking is the default (approved desktop preview); the choice
+     persists and applies on phone and desktop alike. */
+  var DEFAULT_MODE_KEY = 'testrecall.defaultMode';
+  function defaultMode() {
+    try { return localStorage.getItem(DEFAULT_MODE_KEY) === 'exam' ? 'exam' : 'instant'; }
+    catch (e) { return 'instant'; }
+  }
+  function applyDefaultModeSeg() {
+    var mode = defaultMode();
+    document.querySelectorAll('#default-mode-seg button').forEach(function (b) {
+      b.classList.toggle('on', b.getAttribute('data-default-mode') === mode);
+    });
   }
   function toggleAutoMove() {
     try { localStorage.setItem(AUTO_MOVE_KEY, autoMoveEnabled() ? '0' : '1'); } catch (e) {}
@@ -717,7 +992,27 @@
   function renderSettings() {
     applyTheme(document.documentElement.getAttribute('data-theme') || 'light');
     applyAutoMoveToggle();
+    applyDefaultModeSeg();
     renderCloud();
+    /* Desktop inline What's new: the latest changelog entry as
+       preview-style news items (the modal still opens from the row). */
+    var inline = $('whatsnew-inline');
+    if (inline && CHANGELOG.length) {
+      var latest = CHANGELOG[0];
+      var sub = $('whatsnew-inline-sub');
+      if (sub) sub.textContent = 'Version ' + latest.version + ' · ' + latest.date;
+      inline.innerHTML = '';
+      latest.changes.forEach(function (change) {
+        var item = el('div', 'news-item');
+        var dot = el('div', 'news-dot');
+        dot.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="13" rx="2"/><path d="M9 21h6M12 17v4"/></svg>';
+        item.appendChild(dot);
+        var text = el('div');
+        text.appendChild(el('div', 'settings-desc news-text', change));
+        item.appendChild(text);
+        inline.appendChild(item);
+      });
+    }
     var restore = $('restore-starters-card');
     if (restore) restore.classList.toggle('hidden', !(state.hiddenStarters && state.hiddenStarters.length));
     var list = $('uploads-list');
@@ -849,17 +1144,43 @@
     return card;
   }
 
+  /* Coverage = questions in the last attempt of each set in the
+     course, over the course's total questions. */
+  function courseCoverage(course) {
+    var total = 0, covered = 0;
+    allSets().forEach(function (set) {
+      if (set.course !== course || !set.questions) return;
+      total += set.questions.length;
+      var last = lastAttempt(set.id);
+      if (last) covered += Math.min(last.total, set.questions.length);
+    });
+    return total ? Math.round((covered / total) * 100) : 0;
+  }
   function courseCard(course) {
     var st = courseStats(course);
     var full = courseFullName(course);
     var card = el('div', 'set-card course-card bento-course');
+    var top = el('div', 'course-card-top');
     var icon = el('div', 'course-icon');
-    icon.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>';
-    card.appendChild(icon);
+    icon.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>';
+    top.appendChild(icon);
+    top.appendChild(el('span', 'set-count desktop-only', st.sets + (st.sets === 1 ? ' set' : ' sets')));
+    card.appendChild(top);
     var text = el('div', 'course-text');
     text.appendChild(el('div', 'set-title', course));
-    text.appendChild(el('div', 'set-desc', st.sets + (st.sets === 1 ? ' set' : ' sets') + (full ? ' · ' + full : '')));
+    var desc = el('div', 'set-desc');
+    desc.innerHTML = '<span class="mobile-only">' + esc(st.sets + (st.sets === 1 ? ' set' : ' sets') + (full ? ' · ' + full : '')) + '</span>' +
+      '<span class="desktop-only">' + esc(full || course) + '</span>';
+    text.appendChild(desc);
     card.appendChild(text);
+    var coverage = courseCoverage(course);
+    var barWrap = el('div', 'course-bar desktop-only');
+    var fill = el('i');
+    fill.style.width = coverage + '%';
+    barWrap.appendChild(fill);
+    card.appendChild(barWrap);
+    card.appendChild(el('div', 'course-meta desktop-only',
+      st.questions + ' questions · ' + coverage + '% covered'));
     card.appendChild(el('span', 'course-chev', '›'));
     card.addEventListener('click', function () { openCourse(course); });
     return card;
@@ -878,6 +1199,7 @@
     delete state.attempts[id];
     saveState();
     renderHome();
+    renderFolders();
     if (currentCourse) renderCourse(currentCourse);
   }
 
@@ -898,6 +1220,8 @@
     list.innerHTML = '';
     var label = $('courses-label');
     var q = (homeQuery || '').trim().toLowerCase();
+    var homeScreen = $('screen-home');
+    if (homeScreen) homeScreen.classList.toggle('searching', !!q);
     var dash = $('home-dashboard');
     if (dash) dash.classList.toggle('hidden', !!q);
     var recent = $('recent-sets-wrap');
@@ -1028,35 +1352,48 @@
       isMissedReview: !!opts.isMissedReview, saveAttempt: !opts.isMissedReview, submitted: false,
     };
     $('quiz-title').textContent = quiz.title;
+    renderQuizHead();
     startTimer();
     renderQuestion();
     show('quiz');
+  }
+  function renderQuizHead() {
+    var meta = $('quiz-head-meta');
+    if (meta) {
+      var set = quiz.setId ? getSet(quiz.setId) : null;
+      meta.textContent = (set ? set.course + ' · ' : '') + quiz.items.length + ' questions';
+    }
+    var pill = $('quiz-mode-pill');
+    if (pill) pill.textContent = quiz.mode === 'instant' ? 'Instant marking' : 'Exam simulation';
   }
 
   /* One timer for a fresh quiz and a resumed one: elapsed is always
      recomputed from startedAt, so a resumed session keeps its real
      elapsed time and a timed one keeps its original deadline. */
-  function startTimer() {
+  function paintTimer() {
     var timerEl = $('quiz-timer');
-    timerEl.classList.remove('timer-low');
-    quiz.elapsed = Math.floor((Date.now() - quiz.startedAt) / 1000);
+    var desktopEl = $('quiz-timer-desktop');
+    var chip = $('quiz-timer-chip');
+    var text, low = false;
     if (quiz.timeLimit) {
-      timerEl.textContent = fmtTime(Math.max(0, quiz.timeLimit - quiz.elapsed));
-      timerEl.classList.toggle('timer-low', quiz.timeLimit - quiz.elapsed <= 60);
+      var left = quiz.timeLimit - quiz.elapsed;
+      text = fmtTime(Math.max(0, left));
+      low = left <= 60;
     } else {
-      timerEl.textContent = fmtTime(quiz.elapsed);
+      text = fmtTime(quiz.elapsed);
     }
+    if (timerEl) { timerEl.textContent = text; timerEl.classList.toggle('timer-low', low); }
+    if (desktopEl) desktopEl.textContent = text;
+    if (chip) chip.classList.toggle('timer-low', low);
+  }
+  function startTimer() {
+    quiz.elapsed = Math.floor((Date.now() - quiz.startedAt) / 1000);
+    paintTimer();
     if (quiz.timerId) clearInterval(quiz.timerId);
     quiz.timerId = setInterval(function () {
       quiz.elapsed = Math.floor((Date.now() - quiz.startedAt) / 1000);
-      if (quiz.timeLimit) {
-        var left = quiz.timeLimit - quiz.elapsed;
-        timerEl.textContent = fmtTime(Math.max(0, left));
-        timerEl.classList.toggle('timer-low', left <= 60);
-        if (left <= 0) { endOnTimeout(); return; }
-      } else {
-        timerEl.textContent = fmtTime(quiz.elapsed);
-      }
+      paintTimer();
+      if (quiz.timeLimit && quiz.timeLimit - quiz.elapsed <= 0) endOnTimeout();
     }, 1000);
   }
 
@@ -1112,6 +1449,7 @@
       saveAttempt: saved.saveAttempt !== false, submitted: false,
     };
     $('quiz-title').textContent = quiz.title;
+    renderQuizHead();
   }
   function resumeQuiz(saved) {
     // Guard against the deadline passing between the modal and the tap.
@@ -1159,12 +1497,16 @@
   }
 
   /* ---------- start choice: mode + timer, one popup before each session ---------- */
-  var pendingQuiz = null; // {setId, subset, title, isMissedReview} waiting for the start choice
-  var pendingMode = 'exam';
+  var pendingQuiz = null; // {setId, subset, title, meta, isMissedReview} waiting for the start choice
+  var pendingMode = 'instant';
   function askStart(setId, subset) {
     var set = getSet(setId);
     if (!set) return;
-    pendingQuiz = { setId: setId, subset: subset || null, title: set.title, isMissedReview: false };
+    var count = subset ? subset.length : (set.questions ? set.questions.length : 0);
+    pendingQuiz = {
+      setId: setId, subset: subset || null, title: set.title, isMissedReview: false,
+      meta: set.course + ' · ' + count + ' questions',
+    };
     openStartModal();
   }
   function askStartMissed(courseName) {
@@ -1173,6 +1515,7 @@
     pendingQuiz = {
       setId: null, subset: pool,
       title: courseName ? 'Missed questions — ' + courseName : 'Missed questions — all courses',
+      meta: pool.length + ' missed questions, shuffled',
       isMissedReview: true,
     };
     openStartModal();
@@ -1181,6 +1524,8 @@
     pendingMode = mode;
     $('mode-exam').classList.toggle('selected', mode === 'exam');
     $('mode-instant').classList.toggle('selected', mode === 'instant');
+    $('mode-exam').setAttribute('aria-pressed', String(mode === 'exam'));
+    $('mode-instant').setAttribute('aria-pressed', String(mode === 'instant'));
   }
   function setUntimed(active) {
     var chip = $('start-untimed');
@@ -1193,10 +1538,13 @@
     });
   }
   function openStartModal() {
-    $('start-modal-set').textContent = pendingQuiz.title;
+    /* Title is the set name, meta underneath — like the preview.
+       On phones the same reads fine in place of the old heading. */
+    $('start-modal-title').textContent = pendingQuiz.title;
+    $('start-modal-set').textContent = pendingQuiz.meta || '';
     $('start-minutes').value = '';
     $('start-error').classList.add('hidden');
-    setMode('exam');
+    setMode(defaultMode());
     setUntimed(true);
     $('start-modal').classList.remove('hidden');
   }
@@ -1272,16 +1620,31 @@
     }
     var ringLabel = $('quiz-ring-label');
     if (ringLabel) ringLabel.textContent = quiz.pos + 1;
+    var ringLabelDesktop = $('quiz-ring-label-desktop');
+    if (ringLabelDesktop) ringLabelDesktop.textContent = answeredCount() + '/' + quiz.items.length;
+    var eyebrow = $('quiz-eyebrow');
+    if (eyebrow) {
+      eyebrow.textContent = 'Question ' + (quiz.pos + 1) + ' of ' + quiz.items.length +
+        (quiz.flagged[quiz.pos] ? ' · Flagged' : '');
+    }
     var ringTitle = $('quiz-ring-title');
     if (ringTitle) ringTitle.textContent = quiz.title;
     var ringSub = $('quiz-ring-sub');
-    if (ringSub) ringSub.textContent = 'Question ' + (quiz.pos + 1) + ' of ' + quiz.items.length;
+    if (ringSub) ringSub.innerHTML = '<span class="mobile-only">Question ' + (quiz.pos + 1) + ' of ' + quiz.items.length + '</span>' +
+      '<span class="desktop-only">' + answeredCount() + ' answered · ' + flaggedCount + ' flagged</span>';
     $('quiz-qtext').textContent = item.q;
     var flagBtn = $('quiz-flag');
     var isFlagged = !!quiz.flagged[quiz.pos];
     flagBtn.classList.toggle('active', isFlagged);
     flagBtn.setAttribute('aria-label', isFlagged ? 'Flagged — tap to unflag' : 'Flag for later');
     flagBtn.setAttribute('title', isFlagged ? 'Flagged — tap to unflag' : 'Flag for later');
+    var flagDesktop = $('quiz-flag-desktop');
+    if (flagDesktop) {
+      flagDesktop.classList.toggle('flagged', isFlagged);
+      flagDesktop.setAttribute('aria-pressed', String(isFlagged));
+      var flagLabel = $('quiz-flag-desktop-label');
+      if (flagLabel) flagLabel.textContent = isFlagged ? 'Flagged — tap to unflag' : 'Flag this question';
+    }
 
     var box = $('quiz-options');
     box.innerHTML = '';
@@ -1300,6 +1663,7 @@
       b.appendChild(el('span', 'opt-letter', 'ABCD'[i]));
       b.appendChild(el('span', 'opt-text', opt.text));
       if (marked && isCorrectOpt) b.appendChild(el('span', 'opt-check', '✓'));
+      if (marked && isPicked && !isCorrectOpt) b.appendChild(el('span', 'opt-cross desktop-only', '✕'));
       b.addEventListener('click', function () {
         if (marked) return; // instant marking locks the question once answered
         if (quiz.autoMoveTimer) return; // a move is already pending
@@ -1316,8 +1680,29 @@
       box.appendChild(b);
     });
 
+    /* Desktop feedback strip (Instant marking): the correction in
+       words. Sets carry no explanations, so none is invented. */
+    var feedback = $('quiz-feedback');
+    if (feedback) {
+      if (marked) {
+        var correctOpt = null;
+        item.options.forEach(function (o, i) { if (o.letter === item.answer) correctOpt = { opt: o, idx: i }; });
+        var pickedCorrect = item.options[pickedIdx].letter === item.answer;
+        feedback.className = 'quiz-feedback desktop-only show ' + (pickedCorrect ? 'good' : 'bad');
+        feedback.innerHTML = '<span class="feedback-mark">' + (pickedCorrect ? '✓' : '✕') + '</span><span>' +
+          (pickedCorrect
+            ? '<b>Correct.</b> ' + esc(correctOpt.opt.text) + ' is the answer.'
+            : '<b>Not quite — the answer is ' + 'ABCD'[correctOpt.idx] + '.</b> ' + esc(correctOpt.opt.text) + '.') +
+          '</span>';
+      } else {
+        feedback.className = 'quiz-feedback desktop-only';
+        feedback.innerHTML = '';
+      }
+    }
     $('quiz-prev').disabled = quiz.pos === 0;
-    $('quiz-next').textContent = quiz.pos === quiz.items.length - 1 ? 'Finish' : 'Next';
+    $('quiz-next').innerHTML = quiz.pos === quiz.items.length - 1
+      ? 'Finish'
+      : '<span class="mobile-only">Next</span><span class="desktop-only">Next <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></span>';
     renderGrid();
     saveInProgress();
   }
@@ -1330,6 +1715,7 @@
     quiz.items.forEach(function (_, i) {
       var b = el('button', 'grid-num');
       b.textContent = i + 1;
+      if (quiz.flagged[i]) b.appendChild(el('span', 'flag-dot desktop-only'));
       if (i === quiz.pos) b.classList.add('current');
       if (quiz.picked[i] != null) b.classList.add('answered');
       if (quiz.flagged[i]) b.classList.add('flagged');
@@ -1380,11 +1766,11 @@
   function askSubmit() {
     var unanswered = quiz.items.length - answeredCount();
     askConfirm({
-      title: 'Submit your answers?',
+      title: 'Submit now?',
       text: unanswered > 0
         ? 'You answered ' + answeredCount() + ' of ' + quiz.items.length + ' questions. ' + unanswered + ' still unanswered — submit anyway?'
         : 'You answered all ' + quiz.items.length + ' questions. Submit and see your score?',
-      cancelLabel: 'Keep answering',
+      cancelLabel: 'Keep going',
       confirmLabel: 'Submit',
       onConfirm: function () { submitQuiz(); },
     });
@@ -1411,14 +1797,46 @@
       pct >= 80 ? 'You know this topic. Revisit in a few days.' :
       pct >= 50 ? 'Solid. Note every question you missed and retest only those.' :
       'Go back to the notes, rebuild the topic from memory, then retake this set.';
+    /* Desktop results head + hero, like the preview. */
+    var resTitle = $('results-title');
+    if (resTitle) {
+      resTitle.innerHTML = '<span class="mobile-only">Your score</span><span class="desktop-only">' + esc(quiz.title || 'Results') + '</span>';
+    }
+    var resMeta = $('results-meta');
+    if (resMeta) {
+      var resSet = quiz.setId ? getSet(quiz.setId) : null;
+      resMeta.textContent = (resSet ? resSet.course + ' · ' : '') +
+        (quiz.mode === 'instant' ? 'Instant marking' : 'Exam simulation') +
+        ' · ' + result.total + ' questions';
+    }
+    var headline = $('results-headline');
+    if (headline) {
+      headline.textContent =
+        pct >= 80 ? 'Nice work, Cjay.' :
+        pct >= 50 ? 'Solid. The review below is where it clicks.' :
+        'Tough set. The review below is where it clicks.';
+    }
+    var heroSub = $('results-hero-sub');
+    if (heroSub) {
+      heroSub.textContent = 'You got ' + result.score + ' of ' + result.total + ' right in ' + fmtTime(seconds) + '. ' +
+        (result.missed.length
+          ? 'Every miss is explained below; flag these topics for your next session.'
+          : 'Nothing missed — revisit in a few days to lock it in.');
+    }
 
     var statsBox = $('results-stats');
     if (statsBox) {
       statsBox.innerHTML = '';
-      statsBox.appendChild(bentoTile('', '<div class="tile-num ok-num">' + result.score + '</div><div class="tile-label">CORRECT</div>'));
-      statsBox.appendChild(bentoTile('', '<div class="tile-num bad-num">' + result.missed.length + '</div><div class="tile-label">TO REVIEW</div>'));
+      statsBox.appendChild(bentoTile('', '<div class="tile-icon check desktop-only"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12.5l5 5L20 6.5"/></svg></div>' +
+        '<div class="tile-num ok-num"><span class="mobile-only">' + result.score + '</span><span class="desktop-only">' + result.score + '/' + result.total + '</span></div><div class="tile-label">Correct</div>'));
+      statsBox.appendChild(bentoTile('', '<div class="tile-icon flag desktop-only"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 21V4h11l-2.5 4L16 12H5"/></svg></div>' +
+        '<div class="tile-num bad-num">' + result.missed.length + '</div><div class="tile-label">To review</div>'));
+      statsBox.appendChild(bentoTile('desktop-only-tile', '<div class="tile-icon clock"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.5 2"/></svg></div>' +
+        '<div class="tile-num">' + fmtTime(seconds) + '</div><div class="tile-label">Time taken</div>'));
+      statsBox.appendChild(bentoTile('desktop-only-tile', '<div class="tile-icon target"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1" fill="currentColor"/></svg></div>' +
+        '<div class="tile-num">' + pct + '%</div><div class="tile-label">Accuracy</div>'));
     }
-    $('missed-title').textContent = 'Review';
+    $('missed-title').innerHTML = '<span class="mobile-only">Review</span><span class="desktop-only">Review your misses (' + result.missed.length + ')</span>';
     resultsFilter = 'all';
     heatPage = 1;
     reviewPage = 1;
@@ -1432,9 +1850,11 @@
       // retake or to practise missed-only from.
       $('btn-retry-missed').classList.add('hidden');
       $('btn-retake').classList.add('hidden');
+      $('btn-retake-desktop').classList.add('hidden');
     } else {
       $('btn-retry-missed').classList.toggle('hidden', result.missed.length === 0);
       $('btn-retake').classList.remove('hidden');
+      $('btn-retake-desktop').classList.remove('hidden');
     }
   }
 
@@ -1494,17 +1914,25 @@
       card.setAttribute('data-status', entry.correct ? 'correct' : 'failed');
       card.setAttribute('data-flagged', entry.flagged ? '1' : '0');
       var head = el('div', 'miss-head');
+      var pills = el('div', 'miss-pills desktop-only');
+      pills.appendChild(el('span', 'miss-status qnum-pill', 'Question ' + (idx + 1)));
+      if (entry.flagged) pills.appendChild(el('span', 'miss-status flagged', 'Flagged'));
+      head.appendChild(pills);
       head.appendChild(el('div', 'miss-q', (idx + 1) + '. ' + item.q));
-      head.appendChild(el('span', 'miss-status ' + (entry.correct ? 'ok' : 'bad'),
+      head.appendChild(el('span', 'miss-status mobile-only ' + (entry.correct ? 'ok' : 'bad'),
         entry.correct ? 'Correct' : (entry.pickedLetter === null ? 'Unanswered' : 'Missed')));
-      if (entry.flagged) head.appendChild(el('span', 'miss-status flagged', 'Flagged'));
+      if (entry.flagged) head.appendChild(el('span', 'miss-status flagged mobile-only', 'Flagged'));
       card.appendChild(head);
       item.options.forEach(function (opt) {
         var line = el('div', 'miss-opt');
         var tag = '';
         if (opt.letter === item.answer) { line.classList.add('correct'); tag = 'Correct answer'; }
         else if (opt.letter === entry.pickedLetter) { line.classList.add('wrong'); tag = 'Your answer'; }
-        line.appendChild(el('span', 'miss-tag', tag));
+        else line.classList.add('plain');
+        var tagEl = el('span', 'miss-tag');
+        tagEl.innerHTML = '<span class="mobile-only">' + esc(tag) + '</span>' +
+          '<span class="desktop-only">' + (tag === 'Your answer' ? '✕ Your answer:' : tag === 'Correct answer' ? '✓ Correct:' : '') + '</span>';
+        line.appendChild(tagEl);
         line.appendChild(el('span', '', opt.letter + '. ' + opt.text));
         card.appendChild(line);
       });
@@ -1866,8 +2294,24 @@
     if (verEl) verEl.textContent = 'Version ' + APP_VERSION;
     on('theme-toggle', 'click', toggleTheme);
     on('settings-theme', 'click', toggleTheme);
+    on('sidebar-theme-toggle', 'click', toggleTheme);
+    document.querySelectorAll('#appearance-seg button').forEach(function (b) {
+      b.addEventListener('click', function () { applyTheme(b.getAttribute('data-appearance')); });
+    });
     applyAutoMoveToggle();
     on('settings-automove', 'click', toggleAutoMove);
+    on('settings-automove-switch', 'change', function (ev) {
+      try { localStorage.setItem(AUTO_MOVE_KEY, ev.target.checked ? '1' : '0'); } catch (e) {}
+      applyAutoMoveToggle();
+    });
+    applyDefaultModeSeg();
+    document.querySelectorAll('#default-mode-seg button').forEach(function (b) {
+      b.addEventListener('click', function () {
+        try { localStorage.setItem(DEFAULT_MODE_KEY, b.getAttribute('data-default-mode')); } catch (e) {}
+        applyDefaultModeSeg();
+        showToast('Default mode: ' + (b.getAttribute('data-default-mode') === 'instant' ? 'Instant marking' : 'Exam simulation'), false);
+      });
+    });
     on('btn-whatsnew', 'click', showLatestWhatsNew);
     on('cloud-connect', 'click', connectCloud);
     on('cloud-sync', 'click', function () { syncCloudSets(); });
@@ -1908,12 +2352,9 @@
 
     /* ---------- bottom navigation ---------- */
     on('nav-home', 'click', function () { renderHome(); show('home'); });
-    on('nav-folders', 'click', function () {
-      renderHome();
-      show('home');
-      var label = $('courses-label');
-      if (label) label.scrollIntoView({ behavior: 'smooth', block: 'start' });
-    });
+    on('nav-folders', 'click', function () { renderFolders(); show('folders'); });
+    on('btn-see-all-folders', 'click', function () { renderFolders(); show('folders'); });
+    on('folders-search', 'input', function (ev) { foldersQuery = ev.target.value; renderFolders(); });
     on('nav-stats', 'click', function () { renderStats(); show('stats'); });
     on('nav-settings', 'click', function () { renderSettings(); show('settings'); });
 
@@ -1977,6 +2418,7 @@
       if (st.screen === 'course' && st.course) renderCourse(st.course);
       else if (st.screen === 'course') { renderHome(); show('home', false); return; }
       else if (st.screen === 'home') renderHome();
+      else if (st.screen === 'folders') renderFolders();
       else if (st.screen === 'stats') renderStats();
       else if (st.screen === 'settings') renderSettings();
       else if (st.screen === 'quiz' && !quiz) { renderHome(); show('home', false); return; }
@@ -2030,11 +2472,15 @@
     on('btn-review-cancel', 'click', function () { if (editSetId) closeAddModal(); else showAddPanel(); });
     on('btn-review-save', 'click', function () { if (editSetId) saveEdit(); else saveImport(); });
 
-    on('quiz-flag', 'click', function () {
+    function toggleFlag() {
       cancelAutoMove();
       quiz.flagged[quiz.pos] = !quiz.flagged[quiz.pos];
       renderQuestion();
-    });
+    }
+    on('quiz-flag', 'click', toggleFlag);
+    on('quiz-flag-desktop', 'click', toggleFlag);
+    var prevBtn = $('quiz-prev');
+    if (prevBtn) prevBtn.innerHTML = '<span class="mobile-only">Prev</span><span class="desktop-only"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>Previous</span>';
     on('quiz-prev', 'click', function () {
       cancelAutoMove();
       if (quiz.pos > 0) { quiz.pos--; renderQuestion(); }
@@ -2059,6 +2505,7 @@
     on('grid-close', 'click', function () { $('grid-backdrop').classList.add('hidden'); });
     on('grid-backdrop', 'click', function (ev) { if (ev.target === $('grid-backdrop')) $('grid-backdrop').classList.add('hidden'); });
     on('quiz-submit', 'click', function () { cancelAutoMove(); askSubmit(); });
+    on('quiz-submit-desktop', 'click', function () { cancelAutoMove(); askSubmit(); });
     on('quiz-exit', 'click', function () {
       askConfirm({
         title: 'Leave this attempt?',
@@ -2147,6 +2594,8 @@
     on('review-prev', 'click', function () { if (reviewPage > 1) { reviewPage--; applyReviewFilter(); } });
     on('review-next', 'click', function () { reviewPage++; applyReviewFilter(); });
     on('btn-retake', 'click', function () { askStart(quiz.setId, null); });
+    on('btn-retake-desktop', 'click', function () { askStart(quiz.setId, null); });
+    on('btn-results-home-desktop', 'click', function () { renderHome(); show('home'); });
     on('btn-retry-missed', 'click', function () {
       // Rebuild from the original set questions (original option order),
       // not the shuffled quiz items, so the answer letters still match.
