@@ -6,7 +6,7 @@
   var LS_KEY = 'testrecall.v1';
   /* Shown in Settings → About, so Cjay can tell which version his phone
      is running. Keep in step with the service worker CACHE_NAME. */
-  var APP_VERSION = '34';
+  var APP_VERSION = '35';
 
   /* ---------- What's New ----------
      RULE FOR EVERY PUSH: add an entry at the TOP of CHANGELOG with the
@@ -17,6 +17,13 @@
      once; dismissing stores the current version. First-ever installs
      are seeded silently, with no popup. */
   var CHANGELOG = [
+    {
+      version: 35,
+      date: '28 Dec 2026',
+      changes: [
+        'Fixed cloud sync showing 0 sets: the app was serving a cached empty list instead of asking the cloud. Sync now always checks live, so sets sent to your account land in their course folders straight away.',
+      ],
+    },
     {
       version: 34,
       date: '28 Dec 2026',

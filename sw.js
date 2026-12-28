@@ -1,6 +1,6 @@
 /* TestRecall service worker — caches the app shell and the pdf.js CDN files
    so the app works offline after the first visit. No build step. */
-const CACHE_NAME = 'testrecall-v34';
+const CACHE_NAME = 'testrecall-v35';
 
 const APP_SHELL = [
   './',
@@ -84,7 +84,19 @@ self.addEventListener('fetch', (event) => {
     );
     return;
   }
-  // pdf.js CDN files: cache first — large and rarely changes.
+  // My Cloud Sets API: never intercept. Sync must always hit the
+  // network — caching /sets served the empty list from first connect
+  // forever, so Sync now kept showing 0 sets (v34 bug, fixed v35).
+  if (url.hostname === 'testrecall-api.monaplayzsbackup.workers.dev') return;
+  // Only the pdf.js CDN and Google Fonts are cache-first cross-origin:
+  // large/static and rarely change. Every other cross-origin request
+  // is network-only, so no API response can ever go stale in cache.
+  const CACHE_FIRST_HOSTS = [
+    'cdnjs.cloudflare.com',
+    'fonts.googleapis.com',
+    'fonts.gstatic.com',
+  ];
+  if (!CACHE_FIRST_HOSTS.includes(url.hostname)) return;
   event.respondWith(
     caches.match(event.request).then((cached) => {
       if (cached) return cached;
