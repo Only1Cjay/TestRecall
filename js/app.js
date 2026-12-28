@@ -6,7 +6,7 @@
   var LS_KEY = 'testrecall.v1';
   /* Shown in Settings → About, so Cjay can tell which version his phone
      is running. Keep in step with the service worker CACHE_NAME. */
-  var APP_VERSION = '35';
+  var APP_VERSION = '36';
 
   /* ---------- What's New ----------
      RULE FOR EVERY PUSH: add an entry at the TOP of CHANGELOG with the
@@ -17,6 +17,13 @@
      once; dismissing stores the current version. First-ever installs
      are seeded silently, with no popup. */
   var CHANGELOG = [
+    {
+      version: 36,
+      date: '28 Dec 2026',
+      changes: [
+        'Desktop layout: on a laptop or large screen TestRecall now uses the full width — sidebar navigation, wide dashboard, and the question grid beside the question during a quiz. Phones are unchanged.',
+      ],
+    },
     {
       version: 35,
       date: '28 Dec 2026',
