@@ -1883,3 +1883,103 @@ html[data-theme="dark"] .pill.cloud { color: var(--accent); }
   #screen-quiz #grid-backdrop.hidden { grid-column: auto; grid-row: auto; }
   .quiz-ring-row, .rail-flag-btn, .rail-submit-btn { grid-column: auto; grid-row: auto; }
 }
+
+/* ============================================================
+   v38 — UI/UX polish (Cjay's screenshots, 29 Dec 2026).
+   Folder cards were bloated with dead space, the add-course
+   "+" floated below the Course folders header, the cloud
+   status pill landed mid-card, and dark cards melted into
+   the background. Desktop-only except the dark token lift,
+   which is the same washed-card bug on phones.
+   ============================================================ */
+html[data-theme="dark"] {
+  --card: #17263F;
+  --card-2: #1E3050;
+  --line: #2C4566;
+  --line-strong: #3A5A82;
+}
+@media (min-width: 1024px) {
+  /* stronger card separation, both themes */
+  :root, html[data-theme="light"] {
+    --line: #C9DCEF; --line-strong: #AAC6E2; --track: #C9DCEF;
+    --shadow: 0 1px 2px rgba(29,95,168,.07), 0 12px 30px -12px rgba(29,95,168,.24);
+    --shadow-lg: 0 2px 4px rgba(29,95,168,.08), 0 26px 50px -18px rgba(29,95,168,.36);
+  }
+  html[data-theme="dark"] {
+    --bg: #0C1424; --card: #182741; --card-2: #203453;
+    --line: #2E4A73; --line-strong: #40618F; --track: #2E4A73;
+    --glass-line: #2E4A73;
+    --shadow: 0 1px 2px rgba(0,0,0,.35), 0 14px 32px -14px rgba(0,0,0,.65), inset 0 1px 0 rgba(255,255,255,.045);
+    --shadow-lg: 0 2px 6px rgba(0,0,0,.4), 0 30px 54px -20px rgba(0,0,0,.75), inset 0 1px 0 rgba(255,255,255,.05);
+  }
+  html[data-theme="dark"] #cloud-card {
+    background: linear-gradient(130deg, #1E3457, #14263F);
+    border: 1px solid var(--line-strong);
+  }
+
+  /* Course folders header: title left, See all + Add course
+     grouped at the right edge of the same row. The add button
+     lives in .home-top-row (same grid row); the label reserves
+     its width so See all sits beside it, not under it. */
+  #screen-home #courses-label { padding-right: 136px; }
+  #screen-home.searching #courses-label { padding-right: 0; }
+  #screen-home .home-top-row {
+    margin: 28px 0 14px; align-self: start; justify-self: end;
+  }
+  #screen-home #courses-label { align-self: start; }
+  .add-course-btn {
+    width: auto; height: 38px; padding: 0 14px; gap: 7px;
+    border-radius: 13px; font-family: var(--font-body);
+    font-size: 13.5px; font-weight: 800; color: var(--accent);
+    border-color: var(--line-strong); white-space: nowrap;
+    transition: color .16s, border-color .16s, transform .16s;
+  }
+  .add-course-btn svg { width: 16px; height: 16px; }
+  .add-course-btn:hover { transform: translateY(-1px); }
+  .section-link { padding: 8px 2px; }
+
+  /* compact folder cards: title, subtitle, bar and meta read
+     as one group instead of stranding at the card's foot */
+  .course-grid { align-items: start; }
+  #screen-home #set-list { align-self: start; }
+  .course-grid .bento-course { padding: 17px 18px 16px; }
+  .bento-course .course-icon { width: 43px; height: 43px; border-radius: 14px; }
+  .bento-course .course-icon svg { width: 20px; height: 20px; }
+  .bento-course .course-text .set-title { font-size: 19px; margin-top: 11px; }
+  .bento-course .set-desc {
+    font-size: 13px; margin: 2px 0 0; min-height: 0;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .course-bar { height: 7px; margin-top: 13px; }
+  .course-meta { margin-top: 9px; }
+
+  /* same dead-space trim on the bento/stats tiles */
+  .bento-tile { padding: 19px 20px; }
+  .tile-icon { margin-bottom: 11px; }
+  .stats-panel { padding: 22px; }
+  .week-chart { height: 148px; margin-top: 18px; }
+
+  /* cloud card: badge pinned to the title row (the display:
+     contents grid dropped it below the description), even
+     spacing, buttons sized to the card */
+  #cloud-card { padding: 22px; }
+  .cloud-head-row { column-gap: 14px; row-gap: 0; }
+  .cloud-icon { grid-column: 1; grid-row: 1; width: 46px; height: 46px; border-radius: 14px; }
+  #cloud-card .settings-label { grid-column: 2; grid-row: 1; align-self: center; }
+  #cloud-badge { grid-column: 3; grid-row: 1; justify-self: end; align-self: center; }
+  #cloud-card .settings-desc { grid-column: 1 / -1; grid-row: 2; margin-top: 13px; }
+  .cloud-row { padding: 16px 0 0; gap: 10px; }
+  #cloud-connect, #cloud-sync, #cloud-disconnect {
+    min-height: 44px; padding: 10px 20px; font-size: 14.5px; border-radius: 14px;
+  }
+  .cloud-pin { min-height: 44px; padding: 10px 14px; font-size: 15px; }
+  .settings-btn { min-height: 44px; padding: 10px 18px; font-size: 14.5px; }
+}
+@media (min-width: 1024px) {
+  /* course set cards stretch to equal height in the 2-col grid;
+     anchor Start to the foot so the slack sits above it evenly
+     instead of stranding the button mid-card */
+  #course-set-list .set-card { display: flex; flex-direction: column; }
+  #course-set-list .set-card .btn.primary { margin-top: auto; }
+  #course-set-list .set-score { margin-bottom: 14px; }
+}

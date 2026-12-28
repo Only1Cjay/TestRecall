@@ -6,7 +6,7 @@
   var LS_KEY = 'testrecall.v1';
   /* Shown in Settings → About, so Cjay can tell which version his phone
      is running. Keep in step with the service worker CACHE_NAME. */
-  var APP_VERSION = '37';
+  var APP_VERSION = '38';
 
   /* ---------- What's New ----------
      RULE FOR EVERY PUSH: add an entry at the TOP of CHANGELOG with the
@@ -17,6 +17,14 @@
      once; dismissing stores the current version. First-ever installs
      are seeded silently, with no popup. */
   var CHANGELOG = [
+    {
+      version: 38,
+      date: '29 Dec 2026',
+      changes: [
+        'Desktop polish: course folder cards are compact with no dead space, Add course now sits in the Course folders header beside See all, and the cloud card status pill sits beside the Cloud sync title instead of floating mid-card.',
+        'Dark mode cards stand out from the background properly now, with clearer borders and shadows in both themes.',
+      ],
+    },
     {
       version: 37,
       date: '28 Dec 2026',
