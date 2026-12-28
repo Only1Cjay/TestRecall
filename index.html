@@ -314,6 +314,23 @@
         </button>
       </div>
     </div>
+    <div class="settings-card" id="cloud-card">
+      <div class="settings-row">
+        <div>
+          <div class="settings-label">My Cloud Sets</div>
+          <div class="settings-desc" id="cloud-status">Locked. Connect with your PIN to sync sets sent to your account into their course folders.</div>
+        </div>
+        <span class="pill starter" id="cloud-badge">LOCKED</span>
+      </div>
+      <div id="cloud-connect-row" class="cloud-row">
+        <input class="timer-input cloud-pin" id="cloud-pin" type="password" inputmode="numeric" autocomplete="off" placeholder="Enter PIN" aria-label="Cloud PIN">
+        <button class="btn primary settings-btn" id="cloud-connect">Connect</button>
+      </div>
+      <div id="cloud-sync-row" class="cloud-row hidden">
+        <button class="btn primary settings-btn" id="cloud-sync">Sync now</button>
+        <button class="btn ghost settings-btn" id="cloud-disconnect">Disconnect</button>
+      </div>
+    </div>
     <div class="settings-card">
       <div class="settings-row">
         <div>

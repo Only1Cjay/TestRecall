@@ -6,7 +6,7 @@
   var LS_KEY = 'testrecall.v1';
   /* Shown in Settings → About, so Cjay can tell which version his phone
      is running. Keep in step with the service worker CACHE_NAME. */
-  var APP_VERSION = '33';
+  var APP_VERSION = '34';
 
   /* ---------- What's New ----------
      RULE FOR EVERY PUSH: add an entry at the TOP of CHANGELOG with the
@@ -17,6 +17,14 @@
      once; dismissing stores the current version. First-ever installs
      are seeded silently, with no popup. */
   var CHANGELOG = [
+    {
+      version: 34,
+      date: '28 Dec 2026',
+      changes: [
+        'My Cloud Sets in Settings: connect with your PIN and sets sent to your personal account sync straight into their course folders, marked with a CLOUD badge. Works on any device you log in on.',
+        'Everyone else is unaffected — without the PIN the cloud section stays locked and the app works exactly as before.',
+      ],
+    },
     {
       version: 33,
       date: '20 Dec 2026',
@@ -206,7 +214,7 @@
     Object.keys(state.sets).forEach(function (id) {
       if (BUILTIN.some(function (m) { return m.id === id; })) return; // builtin override, listed above
       var s = state.sets[id];
-      list.push({ id: id, title: s.title, desc: s.questions.length + ' questions · added ' + fmtDate(s.createdAt), course: s.course || 'PHM 201', questions: s.questions, builtin: false });
+      list.push({ id: id, title: s.title, desc: s.questions.length + ' questions · added ' + fmtDate(s.createdAt), course: s.course || 'PHM 201', questions: s.questions, builtin: false, cloud: !!s.cloud });
     });
     return list;
   }
@@ -619,9 +627,83 @@
   function fmtClock(ts) {
     return new Date(ts).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
   }
+
+  /* ---------- My Cloud Sets (personal backend) ----------
+     Visible but locked: everyone sees the section in Settings, only the
+     PIN holder connects. Synced sets land in state.sets with cloud:true
+     and their course field, so they file into course folders like any
+     other set. Session token lives in localStorage (30 days). */
+  var CLOUD_API = 'https://testrecall-api.monaplayzsbackup.workers.dev';
+  var CLOUD_TOKEN_KEY = 'testrecall.cloudToken';
+  function cloudToken() { try { return localStorage.getItem(CLOUD_TOKEN_KEY) || ''; } catch (e) { return ''; } }
+  function setCloudStatus(msg) { var s = $('cloud-status'); if (s) s.textContent = msg; }
+  function renderCloud() {
+    var connected = !!cloudToken();
+    var badge = $('cloud-badge');
+    if (badge) badge.textContent = connected ? 'CONNECTED' : 'LOCKED';
+    var cr = $('cloud-connect-row'); if (cr) cr.classList.toggle('hidden', connected);
+    var sr = $('cloud-sync-row'); if (sr) sr.classList.toggle('hidden', !connected);
+    if (connected) {
+      var n = Object.keys(state.sets).filter(function (id) { return state.sets[id] && state.sets[id].cloud; }).length;
+      setCloudStatus('Connected. ' + n + ' cloud set' + (n === 1 ? '' : 's') + ' synced into your course folders.');
+    } else {
+      setCloudStatus('Locked. Connect with your PIN to sync sets sent to your account into their course folders.');
+    }
+  }
+  function cloudFetch(path) {
+    return fetch(CLOUD_API + path, { headers: { 'Authorization': 'Bearer ' + cloudToken() } })
+      .then(function (r) {
+        if (r.status === 401) { try { localStorage.removeItem(CLOUD_TOKEN_KEY); } catch (e) {} renderCloud(); throw new Error('Session expired — connect with your PIN again.'); }
+        if (!r.ok) throw new Error('Sync failed (' + r.status + ').');
+        return r.json();
+      });
+  }
+  function syncCloudSets() {
+    if (!cloudToken()) return Promise.resolve(0);
+    setCloudStatus('Syncing your cloud sets…');
+    return cloudFetch('/sets').then(function (data) {
+      var metas = data.sets || [];
+      return Promise.all(metas.map(function (m) { return cloudFetch('/sets/' + encodeURIComponent(m.id)); }))
+        .then(function (full) {
+          full.forEach(function (s) {
+            state.sets[s.id] = { title: s.title, course: s.course || 'PHM 201', questions: s.questions, createdAt: s.createdAt, cloud: true };
+          });
+          saveState(); renderCloud(); renderHome();
+          if (currentCourse) renderCourse(currentCourse);
+          return full.length;
+        });
+    }).catch(function (err) { setCloudStatus(err.message || 'Sync failed — check your connection.'); return 0; });
+  }
+  function connectCloud() {
+    var input = $('cloud-pin');
+    var pin = input ? input.value.trim() : '';
+    if (!pin) { setCloudStatus('Enter your PIN first.'); return; }
+    setCloudStatus('Connecting…');
+    fetch(CLOUD_API + '/auth/login', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ pin: pin }),
+    }).then(function (r) {
+      if (r.status === 401) throw new Error('Wrong PIN — try again.');
+      if (!r.ok) throw new Error('Connect failed (' + r.status + ').');
+      return r.json();
+    }).then(function (data) {
+      try { localStorage.setItem(CLOUD_TOKEN_KEY, data.token); } catch (e) {}
+      if (input) input.value = '';
+      renderCloud();
+      return syncCloudSets();
+    }).then(function (n) {
+      if (n) showToast(n + ' cloud set' + (n === 1 ? '' : 's') + ' synced', false);
+    }).catch(function (err) { setCloudStatus(err.message || 'Connect failed — check your connection.'); });
+  }
+  function disconnectCloud() {
+    try { localStorage.removeItem(CLOUD_TOKEN_KEY); } catch (e) {}
+    renderCloud();
+  }
+
   function renderSettings() {
     applyTheme(document.documentElement.getAttribute('data-theme') || 'light');
     applyAutoMoveToggle();
+    renderCloud();
     var restore = $('restore-starters-card');
     if (restore) restore.classList.toggle('hidden', !(state.hiddenStarters && state.hiddenStarters.length));
     var list = $('uploads-list');
@@ -716,6 +798,7 @@
     var stats = el('div', 'set-stats');
     if (showCourse) stats.appendChild(el('span', 'pill', set.course));
     if (set.builtin) stats.appendChild(el('span', 'pill starter', 'STARTER SET'));
+    if (set.cloud) stats.appendChild(el('span', 'pill cloud', 'CLOUD'));
     if (stats.children.length) card.appendChild(stats);
     if (set.questions) {
       // Progress bar filled to the last score, like the preview —
@@ -1772,6 +1855,10 @@
     applyAutoMoveToggle();
     on('settings-automove', 'click', toggleAutoMove);
     on('btn-whatsnew', 'click', showLatestWhatsNew);
+    on('cloud-connect', 'click', connectCloud);
+    on('cloud-sync', 'click', function () { syncCloudSets(); });
+    on('cloud-disconnect', 'click', disconnectCloud);
+    if (cloudToken()) syncCloudSets();
     on('whatsnew-gotit', 'click', closeWhatsNew);
     on('whatsnew-close', 'click', closeWhatsNew);
     on('whatsnew-modal', 'click', function (ev) { if (ev.target === $('whatsnew-modal')) closeWhatsNew(); });
