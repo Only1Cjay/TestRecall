@@ -6,7 +6,7 @@
   var LS_KEY = 'testrecall.v1';
   /* Shown in Settings → About, so Cjay can tell which version his phone
      is running. Keep in step with the service worker CACHE_NAME. */
-  var APP_VERSION = '38';
+  var APP_VERSION = '39';
 
   /* ---------- What's New ----------
      RULE FOR EVERY PUSH: add an entry at the TOP of CHANGELOG with the
@@ -17,6 +17,13 @@
      once; dismissing stores the current version. First-ever installs
      are seeded silently, with no popup. */
   var CHANGELOG = [
+    {
+      version: 39,
+      date: '2 Jan 2027',
+      changes: [
+        'Fixed the Instant marking and Exam simulation icons sitting off-centre in their boxes on desktop. Both glyphs are properly centred now.',
+      ],
+    },
     {
       version: 38,
       date: '29 Dec 2026',

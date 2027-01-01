@@ -1812,8 +1812,8 @@ html[data-theme="dark"] .pill.cloud { color: var(--accent); }
   .mode-card { text-align: left; padding: 18px; border-radius: 19px; background: var(--card-2); border: 2px solid var(--line); box-shadow: none; transition: all .16s; }
   .mode-card:hover { border-color: var(--line-strong); transform: translateY(-2px); }
   .mode-card.selected { border-color: var(--accent); background: var(--card); color: var(--ink); box-shadow: 0 14px 28px -16px rgba(29,95,168,.55); }
-  .mode-icon { width: 42px; height: 42px; border-radius: 13px; display: grid; place-items: center; background: var(--card); border: 1px solid var(--line); color: var(--accent); margin-bottom: 12px; }
-  .mode-icon svg { width: 22px; height: 22px; }
+  .mode-card .mode-icon { width: 42px; height: 42px; border-radius: 13px; display: grid; place-items: center; background: var(--card); border: 1px solid var(--line); color: var(--accent); margin-bottom: 12px; line-height: 0; }
+  .mode-card .mode-icon svg { width: 22px; height: 22px; display: block; }
   .mode-card.selected .mode-icon { background: linear-gradient(135deg, #2E7DD1, #1D5FA8); color: #fff; border-color: transparent; }
   .mode-card strong { font-size: 15.5px; margin-bottom: 5px; }
   .mode-card .mode-desc, .mode-card.selected .mode-desc { font-size: 13px; color: var(--muted); line-height: 1.5; font-weight: 600; }
