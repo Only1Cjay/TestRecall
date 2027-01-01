@@ -6,7 +6,7 @@
   var LS_KEY = 'testrecall.v1';
   /* Shown in Settings → About, so Cjay can tell which version his phone
      is running. Keep in step with the service worker CACHE_NAME. */
-  var APP_VERSION = '41';
+  var APP_VERSION = '42';
 
   /* ---------- What's New ----------
      RULE FOR EVERY PUSH: add an entry at the TOP of CHANGELOG with the
@@ -17,6 +17,13 @@
      once; dismissing stores the current version. First-ever installs
      are seeded silently, with no popup. */
   var CHANGELOG = [
+    {
+      version: 42,
+      date: '2 Jan 2027',
+      changes: [
+        'More keyboard shortcuts in a practice attempt: P goes to the previous question and N goes to the next, alongside A-D to select and Enter/Space to lock in.',
+      ],
+    },
     {
       version: 41,
       date: '2 Jan 2027',
@@ -2488,6 +2495,18 @@
         ev.preventDefault();
         if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
         lockInPending();
+        return;
+      }
+      if (key === 'p') {
+        ev.preventDefault();
+        cancelAutoMove();
+        pendingPick = null;
+        if (quiz.pos > 0) { quiz.pos--; renderQuestion(); }
+        return;
+      }
+      if (key === 'n') {
+        ev.preventDefault();
+        quizNext();
         return;
       }
       var idx = 'abcd'.indexOf(key);
