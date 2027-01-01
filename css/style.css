@@ -1983,3 +1983,28 @@ html[data-theme="dark"] {
   #course-set-list .set-card .btn.primary { margin-top: auto; }
   #course-set-list .set-score { margin-bottom: 14px; }
 }
+
+/* v40 — collapsible sidebar during practice + clean question grid.
+   The grid keeps scrolling (wheel/touch); only the visible
+   scrollbar track is removed. */
+.grid-nums { scrollbar-width: none; -ms-overflow-style: none; }
+.grid-nums::-webkit-scrollbar { display: none; width: 0; height: 0; }
+@media (min-width: 1024px) {
+  .app { transition: margin-left .25s ease; }
+  .bottom-nav { transition: transform .25s ease; }
+  body.sidebar-collapsed .app { margin-left: 0; }
+  body.sidebar-collapsed .bottom-nav {
+    transform: translateX(-105%);
+    pointer-events: none;
+  }
+  .sidebar-toggle {
+    width: 42px; height: 42px; flex: none;
+    display: grid; place-items: center;
+    border-radius: 13px; background: var(--card);
+    border: 1px solid var(--line); color: var(--muted);
+    box-shadow: var(--shadow); cursor: pointer;
+    transition: color .16s, transform .16s;
+  }
+  .sidebar-toggle:hover { color: var(--accent); transform: translateY(-1px); }
+  .sidebar-toggle svg { width: 21px; height: 21px; display: block; }
+}

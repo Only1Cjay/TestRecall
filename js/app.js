@@ -6,7 +6,7 @@
   var LS_KEY = 'testrecall.v1';
   /* Shown in Settings → About, so Cjay can tell which version his phone
      is running. Keep in step with the service worker CACHE_NAME. */
-  var APP_VERSION = '39';
+  var APP_VERSION = '40';
 
   /* ---------- What's New ----------
      RULE FOR EVERY PUSH: add an entry at the TOP of CHANGELOG with the
@@ -17,6 +17,14 @@
      once; dismissing stores the current version. First-ever installs
      are seeded silently, with no popup. */
   var CHANGELOG = [
+    {
+      version: 40,
+      date: '2 Jan 2027',
+      changes: [
+        'New sidebar toggle on the desktop quiz screen: hide the left sidebar while you practise for a wider question area, and bring it back with the same button. Your choice is remembered for the next attempt.',
+        'The question grid on the right no longer shows a scrollbar. It still scrolls with the mouse wheel or touch.',
+      ],
+    },
     {
       version: 39,
       date: '2 Jan 2027',
@@ -182,6 +190,21 @@
   var courseQuery = '';
   var addCourse = null; // course preselected when the add modal was opened
   var currentScreen = ''; // '' until the first show(), so it records home
+  var SIDEBAR_KEY = 'testrecall.sidebarCollapsed';
+  var sidebarCollapsed = false;
+  try { sidebarCollapsed = localStorage.getItem(SIDEBAR_KEY) === '1'; } catch (e) {}
+  function applySidebar() {
+    /* The collapse only applies during a practice attempt; other
+       screens always get their sidebar back. */
+    var collapsed = sidebarCollapsed && currentScreen === 'quiz';
+    document.body.classList.toggle('sidebar-collapsed', collapsed);
+    var btn = $('sidebar-toggle');
+    if (btn) {
+      btn.setAttribute('aria-expanded', String(!collapsed));
+      btn.setAttribute('aria-label', collapsed ? 'Show sidebar' : 'Hide sidebar');
+      btn.title = collapsed ? 'Show sidebar' : 'Hide sidebar';
+    }
+  }
   function show(name, nav) {
     if (name !== 'quiz' && currentScreen === 'quiz' && quiz && !quiz.submitted) {
       // Leaving a quiz: stop its timer and autosave, so it cannot time
@@ -213,6 +236,7 @@
         b.classList.toggle('active', b.getAttribute('data-nav') === activeNav);
       });
     }
+    applySidebar();
     window.scrollTo(0, 0);
     if (name === 'quiz' && quiz && !quiz.submitted) startTimer();
   }
@@ -2310,6 +2334,11 @@
     on('theme-toggle', 'click', toggleTheme);
     on('settings-theme', 'click', toggleTheme);
     on('sidebar-theme-toggle', 'click', toggleTheme);
+    on('sidebar-toggle', 'click', function () {
+      sidebarCollapsed = !sidebarCollapsed;
+      try { localStorage.setItem(SIDEBAR_KEY, sidebarCollapsed ? '1' : '0'); } catch (e) {}
+      applySidebar();
+    });
     document.querySelectorAll('#appearance-seg button').forEach(function (b) {
       b.addEventListener('click', function () { applyTheme(b.getAttribute('data-appearance')); });
     });
