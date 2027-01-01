@@ -6,7 +6,7 @@
   var LS_KEY = 'testrecall.v1';
   /* Shown in Settings → About, so Cjay can tell which version his phone
      is running. Keep in step with the service worker CACHE_NAME. */
-  var APP_VERSION = '40';
+  var APP_VERSION = '41';
 
   /* ---------- What's New ----------
      RULE FOR EVERY PUSH: add an entry at the TOP of CHANGELOG with the
@@ -17,6 +17,13 @@
      once; dismissing stores the current version. First-ever installs
      are seeded silently, with no popup. */
   var CHANGELOG = [
+    {
+      version: 41,
+      date: '2 Jan 2027',
+      changes: [
+        'Keyboard shortcuts during a practice attempt: press A, B, C or D to select an option, then Enter or Space to lock it in. Press Enter or Space again to move to the next question. In Exam simulation, Enter moves you on, and on the last question it asks before submitting.',
+      ],
+    },
     {
       version: 40,
       date: '2 Jan 2027',
@@ -1643,6 +1650,34 @@
     }, 400);
   }
 
+  /* Keyboard flow: A-D stages a provisional pick (pendingPick) without
+     marking it; Enter/Space locks it in. Mouse/touch taps keep the
+     old behaviour and mark immediately in Instant marking. */
+  var pendingPick = null;
+  function quizNext() {
+    cancelAutoMove();
+    pendingPick = null;
+    if (quiz.pos < quiz.items.length - 1) { quiz.pos++; renderQuestion(); }
+    else askSubmit();
+  }
+  function lockInPending() {
+    var item = quiz.items[quiz.pos];
+    var pickedIdx = quiz.picked[quiz.pos];
+    var marked = quiz.mode === 'instant' && pickedIdx != null;
+    if (marked) { quizNext(); return; }
+    if (quiz.mode === 'exam') { quizNext(); return; }
+    if (pendingPick == null) {
+      showToast('Pick an option first — A, B, C or D.', false);
+      return;
+    }
+    var i = pendingPick;
+    pendingPick = null;
+    quiz.picked[quiz.pos] = i;
+    renderQuestion();
+    if (autoMoveEnabled() && item.options[i].letter === item.answer) {
+      scheduleAutoMove(quiz.pos);
+    }
+  }
   function renderQuestion() {
     var item = quiz.items[quiz.pos];
     $('quiz-qnum').textContent = 'Question ' + (quiz.pos + 1) + ' of ' + quiz.items.length;
@@ -1696,7 +1731,7 @@
       if (marked) {
         if (isCorrectOpt) b.classList.add('correct');
         else if (isPicked) b.classList.add('wrong');
-      } else if (isPicked) {
+      } else if (isPicked || pendingPick === i) {
         b.classList.add('selected');
       }
       b.appendChild(el('span', 'opt-letter', 'ABCD'[i]));
@@ -1706,6 +1741,7 @@
       b.addEventListener('click', function () {
         if (marked) return; // instant marking locks the question once answered
         if (quiz.autoMoveTimer) return; // a move is already pending
+        pendingPick = null;
         quiz.picked[quiz.pos] = i;
         renderQuestion();
         /* Correct in Instant marking: brief green flash, then move on.
@@ -1760,6 +1796,7 @@
       if (quiz.flagged[i]) b.classList.add('flagged');
       b.addEventListener('click', function () {
         cancelAutoMove();
+        pendingPick = null;
         quiz.pos = i;
         $('grid-backdrop').classList.add('hidden');
         renderQuestion();
@@ -2436,6 +2473,39 @@
       else if (!$('grid-backdrop').classList.contains('hidden')) $('grid-backdrop').classList.add('hidden');
       else if (!$('confirm-modal').classList.contains('hidden')) closeConfirm();
     });
+    /* Quiz keyboard shortcuts: A-D select, Enter/Space lock in / next.
+       Ignored while typing, with modifier keys, or when a modal is open. */
+    document.addEventListener('keydown', function (ev) {
+      if (currentScreen !== 'quiz' || !quiz || quiz.submitted) return;
+      if (ev.metaKey || ev.ctrlKey || ev.altKey || ev.repeat) return;
+      var t = ev.target;
+      if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable)) return;
+      var modalOpen = ['whatsnew-modal', 'course-modal', 'add-modal', 'guide-modal', 'start-modal', 'resume-modal', 'confirm-modal']
+        .some(function (id) { var m = $(id); return m && !m.classList.contains('hidden'); });
+      if (modalOpen) return;
+      var key = (ev.key || '').toLowerCase();
+      if (key === 'enter' || key === ' ') {
+        ev.preventDefault();
+        if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
+        lockInPending();
+        return;
+      }
+      var idx = 'abcd'.indexOf(key);
+      if (idx === -1) idx = '1234'.indexOf(key);
+      if (idx === -1) return;
+      var item = quiz.items[quiz.pos];
+      if (idx >= item.options.length) return;
+      if (quiz.autoMoveTimer) return;
+      if (quiz.mode === 'instant' && quiz.picked[quiz.pos] != null) return; // already locked
+      ev.preventDefault();
+      if (quiz.mode === 'exam') {
+        quiz.picked[quiz.pos] = idx;
+        pendingPick = null;
+      } else {
+        pendingPick = idx;
+      }
+      renderQuestion();
+    });
     /* Phone back button: walk the history show() recorded. If a modal
        is open, Back closes that modal first and stays on the screen —
        the popped entry is restored so the next Back still goes to the
@@ -2527,13 +2597,10 @@
     if (prevBtn) prevBtn.innerHTML = '<span class="mobile-only">Prev</span><span class="desktop-only"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>Previous</span>';
     on('quiz-prev', 'click', function () {
       cancelAutoMove();
+      pendingPick = null;
       if (quiz.pos > 0) { quiz.pos--; renderQuestion(); }
     });
-    on('quiz-next', 'click', function () {
-      cancelAutoMove();
-      if (quiz.pos < quiz.items.length - 1) { quiz.pos++; renderQuestion(); }
-      else askSubmit();
-    });
+    on('quiz-next', 'click', quizNext);
     on('quiz-grid-btn', 'click', function () {
       renderGrid();
       var backdrop = $('grid-backdrop');
